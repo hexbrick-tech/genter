@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Runs a js/wasm test binary under Node:
+#   GOOS=js GOARCH=wasm GOWASM=satconv,signext go test -exec="$PWD/scripts/go_js_wasm_exec" ./...
+# The copy in the Go toolchain is not executable when the toolchain comes
+# from the module cache (GOTOOLCHAIN), and wasm_exec.js limits the size of
+# the environment, so this runs it with a minimal one.
+root="$(go env GOROOT)"
+exec env -i PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" HOME="$HOME" \
+  bash "$root/lib/wasm/go_js_wasm_exec" "$@"

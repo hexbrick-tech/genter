@@ -1,0 +1,4 @@
+.claude/settings.local.json
+*.test
+*.prof
+/bench/out/
