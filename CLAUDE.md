@@ -39,14 +39,16 @@ difftest/          manifold-3d との差分テスト
 1. MeshGL の入出力と halfedge 構造の構築 ← 済（Merge、Cube / Tetrahedron / Octahedron、体積・表面積・genus を含む）
 2. `Boolean3` と結果の組み立て（コア部分）← 済。manifold-3d との差分テストでビット単位まで一致
 3. 三角形分割 ← 済（`Face2Tri` が必要とするため手順 2 と同時に。polygon.cpp・tree2d）
-4. CSG ツリー層（遅延変換・バッチ処理）← 次。`Impl::Transform`（svd.h の `SpectralNorm` が必要）、交わらないものの `Compose`、`BatchUnion` / `BatchBoolean`、`ToLeafNode` の平坦化。現状の公開 API `Boolean` は Boolean3 を直接呼ぶので、bbox が交わらない Add と、演算の連鎖は manifold-3d と結果が異なる
+4. CSG ツリー層 ← karabako が使う範囲は済（遅延評価、`Compose`、`BatchUnion` / `BatchBoolean`、`ToLeafNode` の平坦化。演算の連鎖も manifold-3d とビット単位まで一致）。残り: 変換（`Impl::Transform`。svd.h の `SpectralNorm` が必要。葉と演算ノードの `transform_`、`Compose` の変換付きの経路）
 5. その他（quickhull、smoothing、SDF、CrossSection と Clipper2 相当など。使う範囲だけ）
 
 ## テスト
 - Manifold の `test/` を参照して移植する。最初は体積・表面積・genus・manifold であるかの判定を一致条件にし、三角形数や頂点数の厳密な一致は後回しにする。
 - 差分テスト（`difftest/`）: Go がランダムな入力を作り、`run.mjs` が Node で manifold-3d に通し、出力（MeshGL の全配列、体積・表面積のビット列、genus）を完全一致で比べる。manifold-3d の場所は `MANIFOLD3D`（既定は karabako の node_modules）。node か manifold-3d がなければ skip。件数・シードは `DIFFTEST_N` / `DIFFTEST_SEED`。
   - runOriginalID はプロセスごとの meshID カウンタで値が違うので、各入力を作る直前の `ReserveIDs(0)` で対応づけて比べる。入力の `OriginalID()` は両方とも -1。
-  - 単発の `a.add(b)`（bbox が交わる）、`subtract`、`intersect` は C++ でも `SimpleBoolean` = `Boolean3(a, b, op).Result(op)` になるので、現時点でも完全一致を要求できる。
+  - 各ケースは「手順」の列（入力メッシュか、それ以前の手順に対する演算。二項の add / subtract / intersect と、BatchBoolean の union / difference / intersection）。最後の手順が結果。途中の手順を共有するもの、途中で評価する（`eval`）もの、bbox が離れた入力（Compose の経路）を含む。
+  - JS 側は各ハンドルを最後に使った直後に delete する（下記の平坦化の規則に合わせるため）。後の手順がまだ使う演算ノードがあるときは、その前に評価する手順を作らない（Go からは区別できない）。
+  - `TestDiffLargeUnion` は kMaxUnionSize（1000）を超える union、`TestDiffChain` は karabako 風の連鎖（板に穴とボスを交互に）。
 - `FuzzBoolean`（任意のアフィン変換）と `FuzzBooleanGrid`（格子上の箱。面・辺・頂点が一致する）は体積の関係式と manifold 性を検査する。
 - `la` / `robust` は単体でテーブルテストと fuzzing を行う。
 - `robust.Acos` の基準値は glibc（Python の `math.acos`）。Go の `math.Acos` は ±1 付近で精度が落ちる（`1 - x*x` を経由する）ので、|x| ≤ 0.5 でしか比較に使えない。
@@ -55,6 +57,14 @@ difftest/          manifold-3d との差分テスト
 - Go の `MeshGL` のゼロ値は `NumProp == 0` で、`MissingPositionProperties` になる（C++ の既定値は 3）。
 - `TestBooleanDigest`（internal/mesh）は Boolean の出力のハッシュ。amd64 と wasm で一致を確認済み。
 - 三角形分割は Manifold の `test/polygons/*.txt` を `internal/polygon/testdata` に置いて回す（三角形数が C++ のテストの期待値と一致）。
+
+## CSG ツリーの平坦化（C++ との意図的な違い）
+C++ は演算ノードを親のバッチに平坦化するかどうかを shared_ptr の参照数で決める（親 1 つとスタックだけが持っていれば平坦化）。つまり、呼び出し側が途中の Manifold を持ち続けていると平坦化されない。Go には参照数がないので、genter は**親の演算の数だけ**を数える（`csg.Node.parents`）。呼び出し側が途中の Manifold を手放した場合（`acc = acc.Add(x)`）と同じ結果になる。
+- karabako の現在の kernel.ts は途中の Manifold を `made` に全部持つので平坦化されない。genter に置き換えると出力は変わる（妥当なメッシュではある）。
+- 作ったまま使わなかった演算も子の `parents` に数えられるので、その子は平坦化されなくなる（C++ では破棄されれば平坦化される）。
+- 評価済みの演算ノードは結果を持った演算ノードのまま残す（C++ の `cache_`）。親はそれにもスタックフレームを積むので、バッチ内の順序は葉と異なる。一方、Manifold 経由で評価したノードは、以後その Manifold から作る演算では葉として扱う（C++ の `GetCsgLeafNode` がハンドルのノードを葉に置き換えるのに合わせた `handleLeaf`）。
+- `BatchBoolean` のヒープは (頂点数, 挿入順) の全順序なので、ヒープの実装によらず取り出し順が決まる（C++ のコメントは小さい順と書くが、実際は最大ヒープで大きい順）。
+- `Compose` は接線がなくても `halfedgeTangent` を 0 で埋めて確保する（C++ と同じ）。結果の MeshGL に 0 の接線が出る。
 
 ## C++ 標準ライブラリの挙動に合わせた箇所
 manifold-3d は Emscripten（libc++）でビルドされているので、順序が規格で決まっていない箇所は libc++ の実装に合わせる。
@@ -79,4 +89,4 @@ manifold-3d は Emscripten（libc++）でビルドされているので、順序
 - `wasm-opt -O3` と TinyGo は比較用（要検証）。
 - ベンチマーク比較は `benchstat`。wasm 上では Node（`go_js_wasm_exec`）か wazero / wasmtime で実行する。**判断は wasm 上の数値で行う。**
 - 着手前の基準計測（未実施）: 現在の構成（karabako の kernel.ts）で「1 回の演算あたりの境界コスト（JSON 化 + JS 側の Mesh 構築・コピー + getMesh）」と「Manifold 内部の計算時間」の比。
-- 現状の速度（2026-12-01、最適化前）: `BenchmarkSphereBoolean`（difftest。UV 球どうしの subtract、MeshGL の入出力込み）と `bench.mjs`（同じ処理を manifold-3d で）。n=64（各 8064 三角形）で manifold-3d 56 ms、Go ネイティブ 170 ms、Go wasm 218 ms。約 6 割が `FromMeshGL`（頂点法線、RemoveDegenerates、SortGeometry）で、特定の関数に集中してはいない。三角形分割では `slices.SortStableFunc`（in-place の symMerge）が目立つ。
+- 現状の速度（2026-12-01、最適化前）: `BenchmarkSphereBoolean`（difftest。UV 球どうしの subtract、MeshGL の入出力込み）と `bench.mjs`（同じ処理を manifold-3d で）。n=64（各 8064 三角形）で manifold-3d 56 ms、Go ネイティブ 170 ms、Go wasm 218 ms。`BenchmarkChain`（karabako 風の連鎖、`DIFFTEST_BENCH=1 go test -run TestDiffChain ./difftest` で manifold-3d 側を計測）は 10 手順で manifold-3d 16 ms、Go ネイティブ 51 ms、Go wasm 75 ms。40 手順で 105 / 312 / 458 ms。約 6 割が `FromMeshGL`（頂点法線、RemoveDegenerates、SortGeometry）で、特定の関数に集中してはいない。三角形分割では `slices.SortStableFunc`（in-place の symMerge）が目立つ。

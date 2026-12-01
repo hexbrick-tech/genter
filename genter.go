@@ -7,6 +7,7 @@
 package genter
 
 import (
+	"github.com/hexbrick-tech/genter/internal/csg"
 	"github.com/hexbrick-tech/genter/internal/la"
 	"github.com/hexbrick-tech/genter/internal/mesh"
 )
@@ -50,18 +51,29 @@ const (
 
 // Manifold is a solid: a closed, oriented, 2-manifold triangle mesh. It is
 // immutable; operations return new Manifolds. There is nothing to free.
+// The zero value is empty.
+//
+// Boolean operations are lazy: they build a CSG tree, which is evaluated
+// when the mesh is first needed. Evaluation unions meshes with disjoint
+// bounding boxes without a Boolean, and flattens chains of the same
+// operation into one batch, (a + b) + c into a + b + c and (a - b) - c
+// into a - (b + c). An intermediate Manifold used by just one operation is
+// flattened into it whether or not the caller keeps it; one used by
+// several is evaluated once, by itself.
 type Manifold struct {
-	impl *mesh.Impl
+	node *csg.Node
 }
+
+func leaf(impl *mesh.Impl) Manifold { return Manifold{csg.Leaf(impl)} }
 
 // FromMeshGL converts a MeshGL into a Manifold, keeping its properties and
 // merging positions by its merge vectors. A mesh that is not an oriented
 // 2-manifold gives an empty Manifold whose Status says why. Degenerate
 // triangles and needless vertices are collapsed.
-func FromMeshGL(m *MeshGL) Manifold { return Manifold{mesh.FromMeshGL(m)} }
+func FromMeshGL(m *MeshGL) Manifold { return leaf(mesh.FromMeshGL(m)) }
 
 // FromMeshGL64 is FromMeshGL for a MeshGL64.
-func FromMeshGL64(m *MeshGL64) Manifold { return Manifold{mesh.FromMeshGL(m)} }
+func FromMeshGL64(m *MeshGL64) Manifold { return leaf(mesh.FromMeshGL(m)) }
 
 // Merge fills in m's merge vectors by merging the vertices of open edges
 // that are within tolerance; see Manifold's MeshGL::Merge. It reports
@@ -74,20 +86,28 @@ func Merge64(m *MeshGL64) bool { return mesh.Merge(m) }
 func invalid() Manifold {
 	m := mesh.NewEmpty()
 	m.MakeEmpty(InvalidConstruction)
-	return Manifold{m}
+	return leaf(m)
 }
 
+// get evaluates m and returns its mesh.
 func (m Manifold) get() *mesh.Impl {
-	if m.impl == nil {
+	if m.node == nil {
 		return mesh.NewEmpty()
 	}
-	return m.impl
+	return m.node.Impl()
+}
+
+func (m Manifold) csgNode() *csg.Node {
+	if m.node == nil {
+		return csg.Leaf(mesh.NewEmpty())
+	}
+	return m.node
 }
 
 // Tetrahedron is a tetrahedron centred on the origin with one vertex at
 // (1, 1, 1); the others are its reflections across the axes.
 func Tetrahedron() Manifold {
-	return Manifold{mesh.NewShape(mesh.Tetrahedron, la.Identity3x4)}
+	return leaf(mesh.NewShape(mesh.Tetrahedron, la.Identity3x4))
 }
 
 // Cube is a box of the given size, with a corner at the origin or, with
@@ -101,7 +121,7 @@ func Cube(size Vec3, center bool) Manifold {
 	if center {
 		t[3] = size.Neg().DivS(2)
 	}
-	return Manifold{mesh.NewShape(mesh.Cube, t)}
+	return leaf(mesh.NewShape(mesh.Cube, t))
 }
 
 // GetMeshGL returns the mesh, ready for a renderer, with any vertex
@@ -189,13 +209,25 @@ const (
 )
 
 // Boolean combines m and other by op.
-//
-// TODO(step 4): the C++ goes through the CSG tree, which unions meshes
-// with disjoint bounding boxes by Compose rather than Boolean3, and
-// batches chains of operations. Until then, Add of disjoint meshes gives a
-// different (equally valid) mesh from manifold-3d's.
 func (m Manifold) Boolean(other Manifold, op OpType) Manifold {
-	return Manifold{mesh.NewBoolean3(m.get(), other.get(), op).Result(op)}
+	return Manifold{m.csgNode().Boolean(other.csgNode(), op)}
+}
+
+// BatchBoolean applies op to all of ms; for OpSubtract, the rest are
+// subtracted from the first. None gives an empty Manifold and one gives
+// it unchanged.
+func BatchBoolean(ms []Manifold, op OpType) Manifold {
+	switch len(ms) {
+	case 0:
+		return Manifold{}
+	case 1:
+		return ms[0]
+	}
+	children := make([]*csg.Node, len(ms))
+	for i, m := range ms {
+		children[i] = m.csgNode()
+	}
+	return Manifold{csg.NewOp(children, op)}
 }
 
 // Add is the union of m and other.

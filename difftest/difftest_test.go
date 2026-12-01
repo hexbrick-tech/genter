@@ -23,27 +23,60 @@ import (
 )
 
 type glMesh struct {
-	NumProp        uint32    `json:"numProp"`
-	VertProperties []float32 `json:"vertProperties"`
-	TriVerts       []uint32  `json:"triVerts"`
-	FaceID         []uint32  `json:"faceID,omitempty"`
-	MergeFromVert  []uint32  `json:"mergeFromVert,omitempty"`
-	MergeToVert    []uint32  `json:"mergeToVert,omitempty"`
-	RunIndex       []uint32  `json:"runIndex,omitempty"`
-	RunOriginalID  []uint32  `json:"runOriginalID,omitempty"`
+	NumProp         uint32    `json:"numProp"`
+	VertProperties  []float32 `json:"vertProperties"`
+	TriVerts        []uint32  `json:"triVerts"`
+	FaceID          []uint32  `json:"faceID,omitempty"`
+	MergeFromVert   []uint32  `json:"mergeFromVert,omitempty"`
+	MergeToVert     []uint32  `json:"mergeToVert,omitempty"`
+	RunIndex        []uint32  `json:"runIndex,omitempty"`
+	RunOriginalID   []uint32  `json:"runOriginalID,omitempty"`
+	RunTransform    []float32 `json:"runTransform,omitempty"`
+	HalfedgeTangent []float32 `json:"halfedgeTangent,omitempty"`
 }
 
+// step is an input mesh ("mesh") or an operation on earlier steps:
+// "add", "subtract" and "intersect" on two, or "union", "difference" and
+// "intersection" (BatchBoolean) on any number. With Eval, the step is
+// evaluated as soon as it is built.
+type step struct {
+	Op   string  `json:"op"`
+	Mesh *glMesh `json:"mesh,omitempty"`
+	Args []int   `json:"args,omitempty"`
+	Eval bool    `json:"eval,omitempty"`
+}
+
+// testCase is a program of steps; the last is the result. Every other
+// step is used by a later one, so that Go, which cannot tell whether the
+// caller still holds an intermediate Manifold, flattens the same
+// operations as the C++.
 type testCase struct {
-	Name string `json:"name"`
-	A    glMesh `json:"a"`
-	B    glMesh `json:"b"`
-	Op   string `json:"op"`
+	Name  string `json:"name"`
+	Steps []step `json:"steps"`
+}
+
+// String is the case's program, without the meshes.
+func (c testCase) String() string {
+	s := ""
+	for i, st := range c.Steps {
+		if i > 0 {
+			s += "; "
+		}
+		if st.Op == "mesh" {
+			s += fmt.Sprintf("%d=mesh(%d tris)", i, len(st.Mesh.TriVerts)/3)
+		} else {
+			s += fmt.Sprintf("%d=%s%v", i, st.Op, st.Args)
+		}
+		if st.Eval {
+			s += "!"
+		}
+	}
+	return s
 }
 
 type result struct {
 	Error       string  `json:"error"`
-	IDA         int     `json:"idA"`
-	IDB         int     `json:"idB"`
+	IDs         []int   `json:"ids"`
 	Status      string  `json:"status"`
 	Volume      float64 `json:"volume"`
 	SurfaceArea float64 `json:"surfaceArea"`
@@ -115,35 +148,54 @@ func toMeshGL(m glMesh) genter.MeshGL {
 
 // runGo runs a case through genter, as run.mjs does.
 func runGo(c testCase) result {
-	a := toMeshGL(c.A)
-	b := toMeshGL(c.B)
-	idA := genter.ReserveIDs(0)
-	ma := genter.FromMeshGL(&a)
-	idB := genter.ReserveIDs(0)
-	mb := genter.FromMeshGL(&b)
-	if ma.Status() != genter.NoError || mb.Status() != genter.NoError {
-		return result{Error: fmt.Sprintf("Error: %v %v", ma.Status(), mb.Status())}
+	var res result
+	h := make([]genter.Manifold, 0, len(c.Steps))
+	for _, st := range c.Steps {
+		var m genter.Manifold
+		args := make([]genter.Manifold, len(st.Args))
+		for k, a := range st.Args {
+			args[k] = h[a]
+		}
+		switch st.Op {
+		case "mesh":
+			gl := toMeshGL(*st.Mesh)
+			res.IDs = append(res.IDs, int(genter.ReserveIDs(0)))
+			m = genter.FromMeshGL(&gl)
+			if m.Status() != genter.NoError {
+				return result{Error: fmt.Sprintf("Error: %v", m.Status())}
+			}
+		case "add":
+			m = args[0].Add(args[1])
+		case "subtract":
+			m = args[0].Subtract(args[1])
+		case "intersect":
+			m = args[0].Intersect(args[1])
+		case "union":
+			m = genter.BatchBoolean(args, genter.OpAdd)
+		case "difference":
+			m = genter.BatchBoolean(args, genter.OpSubtract)
+		case "intersection":
+			m = genter.BatchBoolean(args, genter.OpIntersect)
+		default:
+			panic(st.Op)
+		}
+		h = append(h, m)
+		if st.Eval {
+			m.Volume()
+		}
 	}
-	var r genter.Manifold
-	switch c.Op {
-	case "add":
-		r = ma.Add(mb)
-	case "subtract":
-		r = ma.Subtract(mb)
-	default:
-		r = ma.Intersect(mb)
-	}
+	r := h[len(h)-1]
 	m := r.GetMeshGL()
-	return result{
-		IDA: int(idA), IDB: int(idB),
-		Status: r.Status().String(), Volume: r.Volume(), SurfaceArea: r.SurfaceArea(), Genus: r.Genus(),
-		NumVert: r.NumVert(), NumTri: r.NumTri(),
-		Mesh: glMesh{
-			NumProp: m.NumProp, VertProperties: m.VertProperties, TriVerts: m.TriVerts,
-			MergeFromVert: m.MergeFromVert, MergeToVert: m.MergeToVert,
-			RunIndex: m.RunIndex, RunOriginalID: m.RunOriginalID, FaceID: m.FaceID,
-		},
+	res.Status = r.Status().String()
+	res.Volume, res.SurfaceArea, res.Genus = r.Volume(), r.SurfaceArea(), r.Genus()
+	res.NumVert, res.NumTri = r.NumVert(), r.NumTri()
+	res.Mesh = glMesh{
+		NumProp: m.NumProp, VertProperties: m.VertProperties, TriVerts: m.TriVerts,
+		MergeFromVert: m.MergeFromVert, MergeToVert: m.MergeToVert,
+		RunIndex: m.RunIndex, RunOriginalID: m.RunOriginalID, RunTransform: m.RunTransform,
+		FaceID: m.FaceID, HalfedgeTangent: m.HalfedgeTangent,
 	}
+	return res
 }
 
 // diff describes the first difference between the results, or is "".
@@ -183,14 +235,19 @@ func diff(cpp, gor result) string {
 	if i := firstDiff(cm.RunIndex, gm.RunIndex); i >= 0 {
 		return fmt.Sprintf("runIndex differs at %d: C++ %v, Go %v", i, cm.RunIndex, gm.RunIndex)
 	}
+	if i := firstDiff(cm.RunTransform, gm.RunTransform); i >= 0 {
+		return fmt.Sprintf("runTransform differs at %d", i)
+	}
+	if i := firstDiff(cm.HalfedgeTangent, gm.HalfedgeTangent); i >= 0 {
+		return fmt.Sprintf("halfedgeTangent differs at %d (of %d, %d)", i, len(cm.HalfedgeTangent), len(gm.HalfedgeTangent))
+	}
 	// original IDs differ by the processes' counters: compare which input
 	// each run came from
 	which := func(r result, id uint32) string {
-		switch int(id) {
-		case r.IDA:
-			return "A"
-		case r.IDB:
-			return "B"
+		for k, x := range r.IDs {
+			if int(id) == x {
+				return fmt.Sprint("input ", k)
+			}
 		}
 		return fmt.Sprint(id)
 	}
@@ -199,8 +256,8 @@ func diff(cpp, gor result) string {
 	}
 	for i := range cm.RunOriginalID {
 		if which(cpp, cm.RunOriginalID[i]) != which(gor, gm.RunOriginalID[i]) {
-			return fmt.Sprintf("runOriginalID: C++ %v (inputs %d, %d), Go %v (inputs %d, %d)",
-				cm.RunOriginalID, cpp.IDA, cpp.IDB, gm.RunOriginalID, gor.IDA, gor.IDB)
+			return fmt.Sprintf("runOriginalID: C++ %v (inputs %v), Go %v (inputs %v)",
+				cm.RunOriginalID, cpp.IDs, gm.RunOriginalID, gor.IDs)
 		}
 	}
 	if i := firstDiff(cm.MergeFromVert, gm.MergeFromVert); i >= 0 {
@@ -395,21 +452,120 @@ func randMesh(r *rand.Rand) glMesh {
 	return m
 }
 
+// translateGL moves a mesh by v.
+func translateGL(m glMesh, v la.Vec3) glMesh {
+	m.VertProperties = append([]float32(nil), m.VertProperties...)
+	for i := 0; i+2 < len(m.VertProperties); i += int(m.NumProp) {
+		for k := range 3 {
+			m.VertProperties[i+k] = float32(float64(m.VertProperties[i+k]) + v[k])
+		}
+	}
+	return m
+}
+
+// randInput is a random input mesh, sometimes moved far off so that its
+// bounding box is disjoint from the others'.
+func randInput(r *rand.Rand) glMesh {
+	m := randMesh(r)
+	if r.IntN(4) == 0 {
+		m = translateGL(m, la.Vec3{float64(4 * r.IntN(3)), float64(4 * r.IntN(2)), 0})
+	}
+	return m
+}
+
+// randProgram builds a random program on 2 to 7 inputs. Most operations
+// take the latest results, as karabako's chain of add and subtract does;
+// some reuse an earlier step, which is then shared.
+func randProgram(r *rand.Rand) []step {
+	numInput := 2 + r.IntN(2)
+	if r.IntN(3) == 0 {
+		numInput = 2 + r.IntN(6)
+	}
+	var steps []step
+	var pool []int // steps not yet used
+	take := func() int {
+		k := r.IntN(len(pool))
+		if r.IntN(2) == 0 {
+			// the latest
+			k = len(pool) - 1
+		}
+		s := pool[k]
+		pool = append(pool[:k], pool[k+1:]...)
+		return s
+	}
+	op := func() {
+		var st step
+		if r.IntN(5) == 0 {
+			st.Op = []string{"union", "union", "difference", "intersection"}[r.IntN(4)]
+			n := 2 + r.IntN(len(pool)-1)
+			for range n {
+				st.Args = append(st.Args, take())
+			}
+		} else {
+			st.Op = []string{"add", "add", "subtract", "subtract", "intersect"}[r.IntN(5)]
+			// karabako's accumulator is the first operand
+			a := take()
+			b := take()
+			if r.IntN(3) == 0 {
+				a, b = b, a
+			}
+			st.Args = []int{a, b}
+		}
+		if r.IntN(8) == 0 && len(steps) > 0 {
+			// share an earlier step instead of the last operand, which
+			// goes back in the pool
+			last := len(st.Args) - 1
+			pool = append(pool, st.Args[last])
+			st.Args[last] = r.IntN(len(steps))
+		}
+		st.Eval = r.IntN(10) == 0
+		steps = append(steps, st)
+		pool = append(pool, len(steps)-1)
+	}
+	for range numInput {
+		m := randInput(r)
+		steps = append(steps, step{Op: "mesh", Mesh: &m})
+		pool = append(pool, len(steps)-1)
+		for len(pool) >= 2 && r.IntN(3) != 0 {
+			op()
+		}
+	}
+	for len(pool) >= 2 {
+		op()
+	}
+	// Evaluating step k flattens an operation j < k that only k's tree
+	// uses yet, but the C++ does not if a later step still holds j's
+	// handle: Go cannot tell, so such steps are not evaluated early.
+	lastUse := make([]int, len(steps))
+	for k, st := range steps {
+		for _, a := range st.Args {
+			lastUse[a] = k
+		}
+	}
+	for k := range steps {
+		for j := range k {
+			if steps[k].Eval && steps[j].Op != "mesh" && lastUse[j] > k {
+				steps[k].Eval = false
+			}
+		}
+	}
+	return steps
+}
+
 func randCases(seed uint64, n int) []testCase {
 	r := rand.New(rand.NewPCG(seed, 6))
-	ops := []string{"add", "subtract", "intersect"}
 	var cases []testCase
 	for len(cases) < n {
-		c := testCase{A: randMesh(r), B: randMesh(r), Op: ops[r.IntN(3)]}
+		var c testCase
 		if r.IntN(5) == 0 {
 			// nearly coplanar: the same rotation of two grid boxes
 			tr := randAffine(r)
-			c.A = fromImpl(mesh.NewShape(mesh.Cube, tr.Compose(gridBox(r))))
-			c.B = fromImpl(mesh.NewShape(mesh.Cube, tr.Compose(gridBox(r))))
-		}
-		// TODO(step 4): Add of disjoint meshes goes through Compose
-		if c.Op == "add" && !bbox(c.A).DoesOverlap(bbox(c.B)) {
-			continue
+			a := fromImpl(mesh.NewShape(mesh.Cube, tr.Compose(gridBox(r))))
+			b := fromImpl(mesh.NewShape(mesh.Cube, tr.Compose(gridBox(r))))
+			op := []string{"add", "subtract", "intersect"}[r.IntN(3)]
+			c.Steps = []step{{Op: "mesh", Mesh: &a}, {Op: "mesh", Mesh: &b}, {Op: op, Args: []int{0, 1}}}
+		} else {
+			c.Steps = randProgram(r)
 		}
 		c.Name = fmt.Sprintf("%d/%d", seed, len(cases))
 		cases = append(cases, c)
@@ -446,7 +602,7 @@ func TestDiff(t *testing.T) {
 		if d := diff(cpp[i], gor); d != "" {
 			failed++
 			if failed <= 20 {
-				t.Errorf("case %s (%s): %s", c.Name, c.Op, d)
+				t.Errorf("case %s (%v): %s", c.Name, c, d)
 			}
 		}
 	}
@@ -457,4 +613,29 @@ func TestDiff(t *testing.T) {
 	if failed > 0 {
 		t.Errorf("%d of %d cases differ", failed, len(cases))
 	}
+}
+
+// TestDiffLargeUnion unions more meshes than BatchUnion checks for
+// disjointness at once (kMaxUnionSize), some overlapping.
+func TestDiffLargeUnion(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow")
+	}
+	r := rand.New(rand.NewPCG(7, 7))
+	var c testCase
+	c.Name = "large union"
+	var args []int
+	for i := range 1100 {
+		x, y := float64(i%40), float64(i/40)
+		tr := la.Mat3x4{{0.6, 0, 0}, {0, 0.6, 0}, {0, 0, 0.6}, {x * 0.5, y * 0.5, float64(r.IntN(2)) * 0.3}}
+		m := fromImpl(mesh.NewShape(mesh.Cube, tr))
+		c.Steps = append(c.Steps, step{Op: "mesh", Mesh: &m})
+		args = append(args, i)
+	}
+	c.Steps = append(c.Steps, step{Op: "union", Args: args})
+	cpp := runCpp(t, []testCase{c})
+	if d := diff(cpp[0], runGo(c)); d != "" {
+		t.Error(d)
+	}
+	t.Logf("%d tris", cpp[0].NumTri)
 }

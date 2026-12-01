@@ -18,13 +18,19 @@ Work in progress. Implemented so far:
 - halfedge construction, pinched-vertex splitting, duplicate-edge removal,
   degenerate-triangle collapse, Morton sorting and the face BVH (collider)
 - `Cube`, `Tetrahedron`, `Octahedron`, volume, surface area and genus
-- Booleans (`Add`, `Subtract`, `Intersect`) and the polygon triangulator
+- Booleans (`Add`, `Subtract`, `Intersect`, `BatchBoolean`) and the polygon
+  triangulator
+- the lazy CSG tree: chains of the same operation are batched, and meshes
+  with disjoint bounding boxes are unioned without a Boolean
 
-A single Boolean of two meshes gives output identical, bit for bit, to
-manifold-3d 3.5.5's (see `difftest/`). Not yet: transforms, the CSG tree
-(so chained operations and unions of disjoint meshes can differ from
-Manifold's output), and everything after that. Not yet optimized: it is
-about 3 to 4 times slower than manifold-3d.
+Booleans, single or chained, give output identical, bit for bit, to
+manifold-3d 3.5.5's (see `difftest/`). One difference is deliberate: the
+C++ flattens an intermediate result into the next operation's batch only
+if the caller no longer holds it, which Go cannot tell; genter flattens
+whenever just one operation uses it, as if the caller dropped it.
+
+Not yet: transforms, and everything after that. Not yet optimized: it is
+about 3 to 4.5 times slower than manifold-3d.
 
 ## Goals
 

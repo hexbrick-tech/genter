@@ -1,5 +1,8 @@
 // The manifold-3d side of BenchmarkSphereBoolean: node bench.mjs
-// (MANIFOLD3D as for run.mjs).
+// (MANIFOLD3D as for run.mjs). With a case file (a program, as for
+// run.mjs), it times that instead: TestDiffChain does so for
+// BenchmarkChain.
+import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const { default: Module } = await import(pathToFileURL(process.env.MANIFOLD3D + "/manifold.js").href);
@@ -31,6 +34,36 @@ function sphere(n, c, radius) {
       t.push(a, c2, b, b, c2, d);
     }
   return { numProp: 3, vertProperties: new Float32Array(v), triVerts: new Uint32Array(t) };
+}
+
+function time(name, run) {
+  for (let i = 0; i < 20; i++) run();
+  let iters = 0;
+  const t0 = performance.now();
+  while (performance.now() - t0 < 2000) { run(); iters++; }
+  const ns = (performance.now() - t0) * 1e6 / iters;
+  console.log(`manifold-3d ${name}: ${Math.round(ns)} ns/op`);
+}
+
+if (process.argv[2]) {
+  const c = JSON.parse(readFileSync(process.argv[2], "utf8"));
+  // as karabako's kernel.ts: inputs from MeshGL, a chain, getMesh and
+  // volume; intermediates are dropped after use
+  const meshes = c.steps.map((s) => s.mesh && { numProp: s.mesh.numProp,
+    vertProperties: new Float32Array(s.mesh.vertProperties), triVerts: new Uint32Array(s.mesh.triVerts),
+    faceID: s.mesh.faceID && new Uint32Array(s.mesh.faceID) });
+  time("chain", () => {
+    const h = [];
+    for (const [k, s] of c.steps.entries()) {
+      h.push(s.op === "mesh" ? new Manifold(new Mesh(meshes[k])) : h[s.args[0]][s.op](h[s.args[1]]));
+      for (const i of s.args || []) { h[i].delete(); h[i] = null; }
+    }
+    const r = h[h.length - 1];
+    r.getMesh();
+    r.volume();
+    r.delete();
+  });
+  process.exit(0);
 }
 
 for (const n of [16, 64]) {
