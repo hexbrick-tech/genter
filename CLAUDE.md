@@ -77,7 +77,9 @@ manifold-3d は Emscripten（libc++）でビルドされているので、順序
 - メッシュデータはポインタを含まない構造体の連続した slice にする（GC のスキャン対象から外すため）。
 - 作業用バッファは使い回す（`s = s[:0]`）。容量は事前に見積もって確保する。
 - ホットループに interface・クロージャ・ジェネリクスを入れない。C++ の `for_each` とラムダは素の for ループに展開する。
-- ベクトル・行列は固定長配列の値型にし、小さいものはループを手で展開する。gonum は使わない。
+- ベクトル（`la.Vec2/3/4`）は**構造体**の値型にする（`struct{ X, Y, Z float64 }`）。Go のコンパイラは 4 フィールドまでの構造体をレジスタ（SSA）に載せるが、要素数 2 以上の配列は必ずメモリに置くので、配列だと演算のたびにスタックへの読み書きと重なったコピーが起きる（配列から構造体にして wasm で約 3 割速くなった。正規化だけのマイクロベンチでは 5〜7 倍）。添字が実行時に決まるときは `At(i)` / `Set(i, x)`。ホットな関数の中で小さな配列を作ってコピーするのも避ける（ポインタか個別の変数で渡す）。行列（`Mat3x4` など）と `IVec3` はまだ配列。gonum は使わない。
+- 位置指定の構造体リテラル（`la.Vec3{x, y, z}`）を使うので、vet は `go vet -composites=false ./...` で回す。
+- wasm では関数呼び出しが高い（引数と戻り値が線形メモリを通る）。ホットループでは呼び出しを減らす（インライン化の予算 80 に収まるよう関数を分ける。例: `shadowXF` / `shadowXB`）。
 - ソートは Morton 符号に radix sort を使う（C++ の `stable_sort` と同じ結果になる安定ソート）。それ以外は `slices.SortFunc` / `slices.SortStableFunc` を使う（`sort.Slice` は使わない）。
 - wasm はシングルスレッドなので、goroutine による並列化はネイティブで要素数が大きいときだけ有効にする。並列化しても結果が逐次版と一致すること。
 
@@ -89,5 +91,8 @@ manifold-3d は Emscripten（libc++）でビルドされているので、順序
 - `wasm-opt -O3` と TinyGo は比較用（要検証）。
 - ベンチマーク比較は `benchstat`。wasm 上では Node（`go_js_wasm_exec`）か wazero / wasmtime で実行する。**判断は wasm 上の数値で行う。**
 - karabako への組み込み（2026-12-01）: karabako の `internal/kernel` が kernel.ts と同じ処理を genter で行い、`?kernel=genter` で切り替える（既定は manifold-3d）。kernel.ts は使い終わった被演算子を delete するよう変更し、両者の出力が一致する（karabako の `TestSameAsWebKernel` がランダムな設計 2000 件で確認）。
-- 境界コストの計測（karabako の `KERNEL_BENCH=1 go test -run TestBenchKernels ./internal/kernel`。engine.wasm と kernel.ts を Node で）: JSON.parse は 0.3〜2 ms、Go 側の評価と JSON 化は 4〜31 ms で、境界は小さい。支配的なのは Boolean の計算で、genter は manifold-3d の約 3.5〜4 倍（板＋30 フィーチャ: kernel.ts 72 ms、genter 約 290 ms）。つまり既定を genter にするには計算の高速化が要る。`GOWASM=satconv,signext` の有無で差はなかった。
+- 境界コストの計測（karabako の `KERNEL_BENCH=1 go test -run TestBenchKernels ./internal/kernel`。engine.wasm と kernel.ts を Node で）: JSON.parse は 0.3〜2 ms、Go 側の評価と JSON 化は 4〜31 ms で、境界は小さい。支配的なのは Boolean の計算で、genter は manifold-3d の約 3.5〜4 倍（板＋30 フィーチャ: kernel.ts 72 ms、genter 約 290 ms）。つまり既定を genter にするには計算の高速化が要る。`GOWASM=satconv,signext` の有無で差はなかった。最適化の第 1 弾の後（2026-12-01）は板＋30 フィーチャで kernel.ts 71 ms に対して genter 約 176 ms（全体では manifold-3d モード 102 ms、genter モード 207 ms）。
 - 現状の速度（2026-12-01、最適化前）: `BenchmarkSphereBoolean`（difftest。UV 球どうしの subtract、MeshGL の入出力込み）と `bench.mjs`（同じ処理を manifold-3d で）。n=64（各 8064 三角形）で manifold-3d 56 ms、Go ネイティブ 170 ms、Go wasm 218 ms。`BenchmarkChain`（karabako 風の連鎖、`DIFFTEST_BENCH=1 go test -run TestDiffChain ./difftest` で manifold-3d 側を計測）は 10 手順で manifold-3d 16 ms、Go ネイティブ 51 ms、Go wasm 75 ms。40 手順で 105 / 312 / 458 ms。約 6 割が `FromMeshGL`（頂点法線、RemoveDegenerates、SortGeometry）で、特定の関数に集中してはいない。三角形分割では `slices.SortStableFunc`（in-place の symMerge）が目立つ。
+- 最適化の第 1 弾（2026-12-01）: ベクトルを構造体に、kernel12 で同じ shadow01 を 1 回だけ計算（C++ は 18 回中 9 回が重複）、shadow01 の符号判定をインライン化して 0 なら残りを呼ばない、頂点法線の角度を三角形ごとに計算、DedupeEdges で終点の重複がなければ 2 周目を省く、winding03 の二分探索を前進するだけの走査に。wasm で Chain 10 手順 75 → 47 ms、40 手順 458 → 281 ms、Sphere n=64 218 → 144 ms（manifold-3d の 2.7〜2.9 倍）。ネイティブは 40 手順 312 → 190 ms。
+  - 試して見送ったもの: kernel12 で同じクエリ辺の面どうしが共有する辺・頂点の結果をメモ化（探索とコピーで逆に 15% 遅い）、PGO（wasm で 3%）、`wasm-opt -O3`（3〜4%、1 分かかる）。境界チェックを全部外しても 6〜7%、GC を止めても 7% 程度。
+  - 残りは 40 ほどの関数に 1〜5% ずつ散っている（wasm の Node プロファイル: `node --cpu-prof` で `wasm_exec_node.js` を走らせると Go の関数名が出る）。大きいのは kernel12（自身で 12%）、三角形分割（12%）、collider の構築（6%）、DedupeEdges（5%）、SortGeometry。

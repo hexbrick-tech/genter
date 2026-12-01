@@ -128,7 +128,7 @@ func IsAxisAligned(m la.Mat3x4) bool {
 	for row := range 3 {
 		count := 0
 		for col := range 3 {
-			if m[col][row] == 0 {
+			if m[col].At(row) == 0 {
 				count++
 			}
 		}
@@ -155,7 +155,7 @@ func (c *Collider) CollideBoxes(queries []la.Box, self bool, out []Pair) []Pair 
 	var stack [64]int32
 	for qi := range queries {
 		query := queries[qi]
-		if query.Min[0] == inf {
+		if query.Min.X == inf {
 			continue
 		}
 		queryIdx := int32(qi)

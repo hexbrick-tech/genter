@@ -705,6 +705,8 @@ func (m *Impl) DedupeEdges() {
 			endVerts = endVerts[:0]
 			clear(endVertSet)
 			useSet := false
+			// no end vert seen twice: no duplicates, and no second pass
+			repeated := false
 
 			current := i
 			for {
@@ -718,6 +720,7 @@ func (m *Impl) DedupeEdges() {
 							if endVerts[k].endVert == endV {
 								endVerts[k].edge = min(endVerts[k].edge, current)
 								found = true
+								repeated = true
 								break
 							}
 						}
@@ -737,6 +740,7 @@ func (m *Impl) DedupeEdges() {
 					} else {
 						if e, ok := endVertSet[endV]; ok {
 							endVertSet[endV] = min(e, current)
+							repeated = true
 						} else {
 							endVertSet[endV] = current
 						}
@@ -745,6 +749,9 @@ func (m *Impl) DedupeEdges() {
 				if current == i {
 					break
 				}
+			}
+			if !repeated {
+				continue
 			}
 
 			current = i

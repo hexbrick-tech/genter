@@ -293,9 +293,9 @@ func randAffine(r *rand.Rand) la.Mat3x4 {
 	var tr la.Mat3x4
 	for c := range 3 {
 		for k := range 3 {
-			tr[c][k] = r.Float64() - 0.5
+			tr[c].Set(k, r.Float64()-0.5)
 			if c == k {
-				tr[c][k] += 1.5
+				tr[c].Set(k, tr[c].At(k)+1.5)
 			}
 		}
 	}
@@ -306,10 +306,10 @@ func randAffine(r *rand.Rand) la.Mat3x4 {
 func gridBox(r *rand.Rand) la.Mat3x4 {
 	var lo, size la.Vec3
 	for k := range 3 {
-		lo[k] = float64(r.IntN(4)) / 2
-		size[k] = float64(1+r.IntN(4)) / 2
+		lo.Set(k, float64(r.IntN(4))/2)
+		size.Set(k, float64(1+r.IntN(4))/2)
 	}
-	return la.Mat3x4{{size[0], 0, 0}, {0, size[1], 0}, {0, 0, size[2]}, lo}
+	return la.Mat3x4{{size.X, 0, 0}, {0, size.Y, 0}, {0, 0, size.Z}, lo}
 }
 
 // sphere is a UV sphere with n rings and 2n segments.
@@ -318,7 +318,7 @@ func sphere(n int, center la.Vec3, radius float64) glMesh {
 	m.NumProp = 3
 	add := func(p la.Vec3) {
 		p = p.Scale(radius).Add(center)
-		m.VertProperties = append(m.VertProperties, float32(p[0]), float32(p[1]), float32(p[2]))
+		m.VertProperties = append(m.VertProperties, float32(p.X), float32(p.Y), float32(p.Z))
 	}
 	add(la.Vec3{0, 0, 1})
 	for i := 1; i < n; i++ {
@@ -382,7 +382,7 @@ func prism(r *rand.Rand, tr la.Mat3x4) glMesh {
 	h := 0.2 + r.Float64()
 	add := func(p la.Vec3) {
 		p = tr.MulPoint(p)
-		m.VertProperties = append(m.VertProperties, float32(p[0]), float32(p[1]), float32(p[2]))
+		m.VertProperties = append(m.VertProperties, float32(p.X), float32(p.Y), float32(p.Z))
 	}
 	radii := make([]float64, n)
 	for i := range radii {
@@ -425,7 +425,7 @@ func randMesh(r *rand.Rand) glMesh {
 		// a box offset from the grid by about epsilon
 		tr := gridBox(r)
 		for k := range 3 {
-			tr[3][k] += float64(r.IntN(3)-1) * 1e-7
+			tr[3].Set(k, tr[3].At(k)+float64(r.IntN(3)-1)*1e-7)
 		}
 		m = fromImpl(mesh.NewShape(mesh.Cube, tr))
 	case 0:
@@ -457,7 +457,7 @@ func translateGL(m glMesh, v la.Vec3) glMesh {
 	m.VertProperties = append([]float32(nil), m.VertProperties...)
 	for i := 0; i+2 < len(m.VertProperties); i += int(m.NumProp) {
 		for k := range 3 {
-			m.VertProperties[i+k] = float32(float64(m.VertProperties[i+k]) + v[k])
+			m.VertProperties[i+k] = float32(float64(m.VertProperties[i+k]) + v.At(k))
 		}
 	}
 	return m

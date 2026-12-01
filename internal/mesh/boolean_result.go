@@ -325,13 +325,13 @@ func appendNewEdges(outR *Impl, halfedgeR []FullHalfedge, facePtrR []int32,
 		size := bbox.Size()
 		// order the points along their longest dimension
 		i := 2
-		if size[0] > size[1] && size[0] > size[2] {
+		if size.X > size.Y && size.X > size.Z {
 			i = 0
-		} else if size[1] > size[2] {
+		} else if size.Y > size.Z {
 			i = 1
 		}
 		for k := range ep {
-			ep[k].edgePos = vertPosR[ep[k].vert][i]
+			ep[k].edgePos = vertPosR[ep[k].vert].At(i)
 		}
 
 		faceLeft := facePQ2R[faceP]
@@ -529,13 +529,13 @@ func createProperties(outR, inP, inQ *Impl, invertQ bool) {
 			if oldNumProp > 0 {
 				edge := -2
 				for j := range 3 {
-					if uvw[j] == 1 {
+					if uvw.At(j) == 1 {
 						// on a kept vert, the property vert must match too
 						key[2] = halfedge.Prop(3*ref.FaceID + int32(j))
 						edge = -1
 						break
 					}
-					if uvw[j] == 0 {
+					if uvw.At(j) == 0 {
 						edge = j
 					}
 				}
@@ -582,7 +582,7 @@ func createProperties(outR, inP, inQ *Impl, invertQ bool) {
 				if p < oldNumProp {
 					var oldProps la.Vec3
 					for j := range int32(3) {
-						oldProps[j] = properties[int32(oldNumProp)*halfedge.Prop(3*ref.FaceID+j)+int32(p)]
+						oldProps.Set(int(j), properties[int32(oldNumProp)*halfedge.Prop(3*ref.FaceID+j)+int32(p)])
 					}
 					val := la.Dot(uvw, oldProps)
 					if negateNormals && p < 3 {

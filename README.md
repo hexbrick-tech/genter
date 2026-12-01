@@ -29,8 +29,8 @@ C++ flattens an intermediate result into the next operation's batch only
 if the caller no longer holds it, which Go cannot tell; genter flattens
 whenever just one operation uses it, as if the caller dropped it.
 
-Not yet: transforms, and everything after that. Not yet optimized: it is
-about 3 to 4.5 times slower than manifold-3d.
+Not yet: transforms, and everything after that. Optimization has only
+begun: on wasm it is about 2.5 to 3 times slower than manifold-3d.
 
 ## Goals
 

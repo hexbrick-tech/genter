@@ -28,13 +28,13 @@ func (b Box) Center() Vec3 { return b.Max.Add(b.Min).Scale(0.5) }
 // Scale is the largest absolute coordinate of any point in the box.
 func (b Box) Scale() float64 {
 	absMax := Max(Abs(b.Min), Abs(b.Max))
-	return MaxF(absMax[0], MaxF(absMax[1], absMax[2]))
+	return MaxF(absMax.X, MaxF(absMax.Y, absMax.Z))
 }
 
 // Contains reports whether p is in the box, including its boundary.
 func (b Box) Contains(p Vec3) bool {
-	return p[0] >= b.Min[0] && p[1] >= b.Min[1] && p[2] >= b.Min[2] &&
-		b.Max[0] >= p[0] && b.Max[1] >= p[1] && b.Max[2] >= p[2]
+	return p.X >= b.Min.X && p.Y >= b.Min.Y && p.Z >= b.Min.Z &&
+		b.Max.X >= p.X && b.Max.Y >= p.Y && b.Max.Z >= p.Z
 }
 
 // UnionPoint grows the box to contain p.
@@ -56,14 +56,14 @@ func (b Box) Transform(m Mat3x4) Box {
 
 // DoesOverlap reports whether b and o overlap, including touching.
 func (b Box) DoesOverlap(o Box) bool {
-	return b.Min[0] <= o.Max[0] && b.Min[1] <= o.Max[1] && b.Min[2] <= o.Max[2] &&
-		b.Max[0] >= o.Min[0] && b.Max[1] >= o.Min[1] && b.Max[2] >= o.Min[2]
+	return b.Min.X <= o.Max.X && b.Min.Y <= o.Max.Y && b.Min.Z <= o.Max.Z &&
+		b.Max.X >= o.Min.X && b.Max.Y >= o.Min.Y && b.Max.Z >= o.Min.Z
 }
 
 // DoesOverlapXY reports whether p, projected along z, falls within the box's
 // XY extent, including its boundary.
 func (b Box) DoesOverlapXY(p Vec3) bool {
-	return p[0] <= b.Max[0] && p[0] >= b.Min[0] && p[1] <= b.Max[1] && p[1] >= b.Min[1]
+	return p.X <= b.Max.X && p.X >= b.Min.X && p.Y <= b.Max.Y && p.Y >= b.Min.Y
 }
 
 // IsFinite reports whether both corners are finite.

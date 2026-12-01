@@ -13,17 +13,17 @@ import (
 var kBest = math.Inf(-1)
 
 func determinant2x2(a, b la.Vec2) float64 {
-	return float64(a[0]*b[1]) - float64(a[1]*b[0])
+	return float64(a.X*b.Y) - float64(a.Y*b.X)
 }
 
 func normalize2(v la.Vec2) la.Vec2 {
 	l := la.Length2D(v)
-	return la.Vec2{v[0] / l, v[1] / l}
+	return la.Vec2{v.X / l, v.Y / l}
 }
 
 func safeNormalize2(v la.Vec2) la.Vec2 {
 	n := normalize2(v)
-	if la.IsFinite(n[0]) {
+	if la.IsFinite(n.X) {
 		return n
 	}
 	return la.Vec2{}
@@ -269,18 +269,18 @@ func (e *earClip) interpY2X(v int32, start la.Vec2, onTop int, epsilon float64) 
 	pos := p[v].pos
 	rpos := p[p[v].right].pos
 	switch {
-	case math.Abs(pos[1]-start[1]) <= epsilon:
-		if rpos[1] <= start[1]+epsilon || onTop == 1 {
+	case math.Abs(pos.Y-start.Y) <= epsilon:
+		if rpos.Y <= start.Y+epsilon || onTop == 1 {
 			return math.NaN()
 		}
-		return pos[0]
-	case pos[1] < start[1]-epsilon:
-		if rpos[1] > start[1]+epsilon {
-			return pos[0] + float64(float64((start[1]-pos[1])*(rpos[0]-pos[0]))/(rpos[1]-pos[1]))
-		} else if rpos[1] < start[1]-epsilon || onTop == -1 {
+		return pos.X
+	case pos.Y < start.Y-epsilon:
+		if rpos.Y > start.Y+epsilon {
+			return pos.X + float64(float64((start.Y-pos.Y)*(rpos.X-pos.X))/(rpos.Y-pos.Y))
+		} else if rpos.Y < start.Y-epsilon || onTop == -1 {
 			return math.NaN()
 		}
-		return rpos[0]
+		return rpos.X
 	}
 	return math.NaN()
 }
@@ -341,11 +341,11 @@ func (e *earClip) earCost(v int32, epsilon float64, collider *idxCollider) float
 		return totalCost
 	}
 
-	earBox := NewRect(la.Vec2{center[0] - radius, center[1] - radius},
-		la.Vec2{center[0] + radius, center[1] + radius})
+	earBox := NewRect(la.Vec2{center.X - radius, center.Y - radius},
+		la.Vec2{center.X + radius, center.Y + radius})
 	earBox.Union(p[v].pos)
-	earBox.Min = la.Vec2{earBox.Min[0] - epsilon, earBox.Min[1] - epsilon}
-	earBox.Max = la.Vec2{earBox.Max[0] + epsilon, earBox.Max[1] + epsilon}
+	earBox.Min = la.Vec2{earBox.Min.X - epsilon, earBox.Min.Y - epsilon}
+	earBox.Max = la.Vec2{earBox.Max.X + epsilon, earBox.Max.Y + epsilon}
 
 	meshIdx := p[v].meshIdx
 	lid := p[p[v].left].meshIdx
@@ -494,8 +494,8 @@ func (e *earClip) findStart(first int32) {
 		areaCompensation += (area - t1) + area1
 		area = t1
 
-		if p[v].pos[0] > maxX && e.isReflex(v, e.epsilon) {
-			maxX = p[v].pos[0]
+		if p[v].pos.X > maxX && e.isReflex(v, e.epsilon) {
+			maxX = p[v].pos.X
 			start = v
 		}
 	}
@@ -507,12 +507,12 @@ func (e *earClip) findStart(first int32) {
 
 	area += areaCompensation
 	size := bBox.Size()
-	minArea := float64(e.epsilon * la.StdMax(size[0], size[1]))
+	minArea := float64(e.epsilon * la.StdMax(size.X, size.Y))
 
 	if la.IsFinite(maxX) && area < -minArea {
 		// insert after any with the same x, as multiset::insert does
 		i := len(e.holes)
-		for i > 0 && e.polygon[start].pos[0] > e.polygon[e.holes[i-1]].pos[0] {
+		for i > 0 && e.polygon[start].pos.X > e.polygon[e.holes[i-1]].pos.X {
 			i--
 		}
 		e.holes = slices.Insert(e.holes, i, start)
@@ -534,9 +534,9 @@ func (e *earClip) cutKeyhole(start int32) {
 	bBox := e.hole2BBox[start]
 	spos := e.polygon[start].pos
 	onTop := 0
-	if spos[1] >= bBox.Max[1]-e.epsilon {
+	if spos.Y >= bBox.Max.Y-e.epsilon {
 		onTop = 1
-	} else if spos[1] <= bBox.Min[1]+e.epsilon {
+	} else if spos.Y <= bBox.Min.Y+e.epsilon {
 		onTop = -1
 	}
 	connector := int32(-1)
@@ -548,12 +548,12 @@ func (e *earClip) cutKeyhole(start int32) {
 			return
 		}
 		if connector == -1 ||
-			robust.CCW(la.Vec2{x, spos[1]}, p[connector].pos, p[p[connector].right].pos, e.epsilon) == 1 {
+			robust.CCW(la.Vec2{x, spos.Y}, p[connector].pos, p[p[connector].right].pos, e.epsilon) == 1 {
 			connector = edge
 			return
 		}
 		var better bool
-		if p[connector].pos[1] < p[edge].pos[1] {
+		if p[connector].pos.Y < p[edge].pos.Y {
 			better = e.insideEdge(edge, connector, e.epsilon, false)
 		} else {
 			better = !e.insideEdge(connector, edge, e.epsilon, false)
@@ -587,20 +587,20 @@ func (e *earClip) findCloserBridge(start, edge int32) int32 {
 	er := p[edge].right
 	var connector int32
 	switch {
-	case epos[0] < spos[0]:
+	case epos.X < spos.X:
 		connector = er
-	case p[er].pos[0] < spos[0]:
+	case p[er].pos.X < spos.X:
 		connector = edge
-	case p[er].pos[1]-spos[1] > spos[1]-epos[1]:
+	case p[er].pos.Y-spos.Y > spos.Y-epos.Y:
 		connector = edge
 	default:
 		connector = er
 	}
-	if math.Abs(p[connector].pos[1]-spos[1]) <= e.epsilon {
+	if math.Abs(p[connector].pos.Y-spos.Y) <= e.epsilon {
 		return connector
 	}
 	above := -1.0
-	if p[connector].pos[1] > spos[1] {
+	if p[connector].pos.Y > spos.Y {
 		above = 1
 	}
 
@@ -609,9 +609,9 @@ func (e *earClip) findCloserBridge(start, edge int32) int32 {
 		cpos := p[connector].pos
 		vpos := p[v].pos
 		inside := above * float64(robust.CCW(spos, vpos, cpos, e.epsilon))
-		if vpos[0] > spos[0]-e.epsilon &&
-			float64(vpos[1]*above) > float64(spos[1]*above)-e.epsilon &&
-			(inside > 0 || (inside == 0 && vpos[0] < cpos[0] && float64(vpos[1]*above) < float64(cpos[1]*above))) &&
+		if vpos.X > spos.X-e.epsilon &&
+			float64(vpos.Y*above) > float64(spos.Y*above)-e.epsilon &&
+			(inside > 0 || (inside == 0 && vpos.X < cpos.X && float64(vpos.Y*above) < float64(cpos.Y*above))) &&
 			e.insideEdge(v, edge, e.epsilon, true) && e.isReflex(v, e.epsilon) {
 			connector = v
 		}

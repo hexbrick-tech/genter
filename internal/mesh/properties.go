@@ -178,22 +178,22 @@ func (m *Impl) CalculateBBox() {
 	inf := math.Inf(1)
 	lo := la.Splat3(inf)
 	for _, b := range m.VertPos {
-		if math.IsNaN(lo[0]) {
+		if math.IsNaN(lo.X) {
 			lo = b
 			continue
 		}
-		if math.IsNaN(b[0]) {
+		if math.IsNaN(b.X) {
 			continue
 		}
 		lo = la.Min(lo, b)
 	}
 	hi := la.Splat3(-inf)
 	for _, b := range m.VertPos {
-		if math.IsNaN(hi[0]) {
+		if math.IsNaN(hi.X) {
 			hi = b
 			continue
 		}
-		if math.IsNaN(b[0]) {
+		if math.IsNaN(b.X) {
 			continue
 		}
 		hi = la.Max(hi, b)

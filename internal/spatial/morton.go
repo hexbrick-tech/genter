@@ -27,7 +27,7 @@ func spreadBits3(v uint32) uint32 {
 // MortonCode is the 30-bit Morton code of position within bBox, or NoCode
 // if position is NaN (a removed vertex).
 func MortonCode(position la.Vec3, bBox la.Box) uint32 {
-	if math.IsNaN(position[0]) {
+	if math.IsNaN(position.X) {
 		return NoCode
 	}
 	return ColliderMortonCode(position, bBox)
@@ -37,8 +37,8 @@ func MortonCode(position la.Vec3, bBox la.Box) uint32 {
 func ColliderMortonCode(position la.Vec3, bBox la.Box) uint32 {
 	xyz := position.Sub(bBox.Min).Div(bBox.Max.Sub(bBox.Min))
 	xyz = la.Min(la.Splat3(1023), la.Max(la.Vec3{}, xyz.Scale(1024)))
-	x := spreadBits3(uint32(xyz[0]))
-	y := spreadBits3(uint32(xyz[1]))
-	z := spreadBits3(uint32(xyz[2]))
+	x := spreadBits3(uint32(xyz.X))
+	y := spreadBits3(uint32(xyz.Y))
+	z := spreadBits3(uint32(xyz.Z))
 	return x*4 + y*2 + z
 }

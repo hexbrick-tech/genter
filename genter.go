@@ -114,10 +114,10 @@ func Tetrahedron() Manifold {
 // center, centred on it. A negative size, or all zero, gives an empty
 // Manifold.
 func Cube(size Vec3, center bool) Manifold {
-	if size[0] < 0 || size[1] < 0 || size[2] < 0 || la.Length(size) == 0 {
+	if size.X < 0 || size.Y < 0 || size.Z < 0 || la.Length(size) == 0 {
 		return invalid()
 	}
-	t := la.Mat3x4{{size[0], 0, 0}, {0, size[1], 0}, {0, 0, size[2]}, {}}
+	t := la.Mat3x4{{size.X, 0, 0}, {0, size.Y, 0}, {0, 0, size.Z}, {}}
 	if center {
 		t[3] = size.Neg().DivS(2)
 	}

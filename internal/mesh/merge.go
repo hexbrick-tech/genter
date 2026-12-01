@@ -89,8 +89,8 @@ func Merge[P Precision, I Index](mesh *MeshGLP[P, I]) bool {
 			lo = la.StdMin(lo, f)
 			hi = la.StdMax(hi, f)
 		}
-		bBox.Min[i] = lo
-		bBox.Max[i] = hi
+		bBox.Min.Set(i, lo)
+		bBox.Max.Set(i, hi)
 	}
 
 	precision := la.Precision

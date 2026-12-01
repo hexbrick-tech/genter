@@ -15,7 +15,7 @@ func translate(x, y, z float64) la.Mat3x4 {
 }
 
 func scaleTranslate(s, t la.Vec3) la.Mat3x4 {
-	return la.Mat3x4{{s[0], 0, 0}, {0, s[1], 0}, {0, 0, s[2]}, t}
+	return la.Mat3x4{{s.X, 0, 0}, {0, s.Y, 0}, {0, 0, s.Z}, t}
 }
 
 func boolean(p, q *Impl, op OpType) *Impl {
@@ -120,9 +120,9 @@ func FuzzBoolean(f *testing.F) {
 			var tr la.Mat3x4
 			for c := range 3 {
 				for k := range 3 {
-					tr[c][k] = r.Float64() - 0.5
+					tr[c].Set(k, r.Float64()-0.5)
 					if c == k {
-						tr[c][k] += 1.5
+						tr[c].Set(k, tr[c].At(k)+1.5)
 					}
 				}
 			}
@@ -160,8 +160,8 @@ func FuzzBooleanGrid(f *testing.F) {
 		randBox := func() *Impl {
 			var lo, size la.Vec3
 			for k := range 3 {
-				lo[k] = float64(r.IntN(4)) / 2
-				size[k] = float64(1+r.IntN(4)) / 2
+				lo.Set(k, float64(r.IntN(4))/2)
+				size.Set(k, float64(1+r.IntN(4))/2)
 			}
 			return NewShape(Cube, scaleTranslate(size, lo))
 		}
@@ -207,7 +207,7 @@ func TestBooleanDigest(t *testing.T) {
 				if c == k {
 					d += 1
 				}
-				tr[c][k] = d
+				tr[c].Set(k, d)
 			}
 		}
 		return NewShape(Shape(r.IntN(3)), tr)

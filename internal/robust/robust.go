@@ -22,7 +22,7 @@ import (
 func CCW(p0, p1, p2 la.Vec2, tol float64) int {
 	v1 := p1.Sub(p0)
 	v2 := p2.Sub(p0)
-	area := float64(v1[0]*v2[1]) - float64(v1[1]*v2[0])
+	area := float64(v1.X*v2.Y) - float64(v1.Y*v2.X)
 	base2 := la.MaxF(la.Dot2(v1, v1), la.Dot2(v2, v2))
 	if float64(float64(area*area)*4) <= float64(float64(base2*tol)*tol) {
 		return 0
@@ -56,25 +56,25 @@ func Shadows(p, q, dir float64) bool {
 // Interpolate returns the (y, z) of segment aL-aR at x, measuring from
 // whichever end is nearer in x to keep the rounding error low.
 func Interpolate(aL, aR la.Vec3, x float64) la.Vec2 {
-	dxL := x - aL[0]
-	dxR := x - aR[0]
+	dxL := x - aL.X
+	dxR := x - aR.X
 	useL := math.Abs(dxL) < math.Abs(dxR)
 	dLR := aR.Sub(aL)
 	d := dxR
 	if useL {
 		d = dxL
 	}
-	lambda := d / dLR[0]
-	if !la.IsFinite(lambda) || !la.IsFinite(dLR[1]) || !la.IsFinite(dLR[2]) {
-		return la.Vec2{aL[1], aL[2]}
+	lambda := d / dLR.X
+	if !la.IsFinite(lambda) || !la.IsFinite(dLR.Y) || !la.IsFinite(dLR.Z) {
+		return la.Vec2{aL.Y, aL.Z}
 	}
-	baseY, baseZ := aR[1], aR[2]
+	baseY, baseZ := aR.Y, aR.Z
 	if useL {
-		baseY, baseZ = aL[1], aL[2]
+		baseY, baseZ = aL.Y, aL.Z
 	}
 	return la.Vec2{
-		float64(lambda*dLR[1]) + baseY,
-		float64(lambda*dLR[2]) + baseZ,
+		float64(lambda*dLR.Y) + baseY,
+		float64(lambda*dLR.Z) + baseZ,
 	}
 }
 
@@ -87,24 +87,24 @@ func GetAxisAlignedProjection(normal la.Vec3) la.Mat2x3 {
 	// projection is the C++ mat3x2 (3 rows, 2 columns), by column
 	var projection [2]la.Vec3
 	switch {
-	case absNormal[2] > absNormal[0] && absNormal[2] > absNormal[1]:
+	case absNormal.Z > absNormal.X && absNormal.Z > absNormal.Y:
 		projection = [2]la.Vec3{{1, 0, 0}, {0, 1, 0}}
-		xyzMax = normal[2]
-	case absNormal[1] > absNormal[0]:
+		xyzMax = normal.Z
+	case absNormal.Y > absNormal.X:
 		projection = [2]la.Vec3{{0, 0, 1}, {1, 0, 0}}
-		xyzMax = normal[1]
+		xyzMax = normal.Y
 	default:
 		projection = [2]la.Vec3{{0, 1, 0}, {0, 0, 1}}
-		xyzMax = normal[0]
+		xyzMax = normal.X
 	}
 	if xyzMax < 0 {
 		projection[0] = projection[0].Scale(-1)
 	}
 	// transpose: the result has 2 rows and 3 columns
 	return la.Mat2x3{
-		{projection[0][0], projection[1][0]},
-		{projection[0][1], projection[1][1]},
-		{projection[0][2], projection[1][2]},
+		{projection[0].X, projection[1].X},
+		{projection[0].Y, projection[1].Y},
+		{projection[0].Z, projection[1].Z},
 	}
 }
 
@@ -114,10 +114,10 @@ func GetAxisAlignedProjection(normal la.Vec3) la.Mat2x3 {
 // x-y plane, given that their y differences change sign. It returns x, y,
 // and the z of each segment there.
 func Intersect(aL, aR, bL, bR la.Vec3) la.Vec4 {
-	dyL := bL[1] - aL[1]
-	dyR := bR[1] - aR[1]
+	dyL := bL.Y - aL.Y
+	dyR := bR.Y - aR.Y
 	useL := math.Abs(dyL) < math.Abs(dyR)
-	dx := aR[0] - aL[0]
+	dx := aR.X - aL.X
 	d := dyR
 	if useL {
 		d = dyL
@@ -127,13 +127,13 @@ func Intersect(aL, aR, bL, bR la.Vec3) la.Vec4 {
 		lambda = 0
 	}
 	var xyzz la.Vec4
-	baseX := aR[0]
+	baseX := aR.X
 	if useL {
-		baseX = aL[0]
+		baseX = aL.X
 	}
-	xyzz[0] = float64(lambda*dx) + baseX
-	aDy := aR[1] - aL[1]
-	bDy := bR[1] - bL[1]
+	xyzz.X = float64(lambda*dx) + baseX
+	aDy := aR.Y - aL.Y
+	bDy := bR.Y - bL.Y
 	useA := math.Abs(aDy) < math.Abs(bDy)
 	dy := bDy
 	if useA {
@@ -142,21 +142,21 @@ func Intersect(aL, aR, bL, bR la.Vec3) la.Vec4 {
 	var baseY float64
 	switch {
 	case useL && useA:
-		baseY = aL[1]
+		baseY = aL.Y
 	case useL:
-		baseY = bL[1]
+		baseY = bL.Y
 	case useA:
-		baseY = aR[1]
+		baseY = aR.Y
 	default:
-		baseY = bR[1]
+		baseY = bR.Y
 	}
-	xyzz[1] = float64(lambda*dy) + baseY
-	baseZ, baseW := aR[2], bR[2]
+	xyzz.Y = float64(lambda*dy) + baseY
+	baseZ, baseW := aR.Z, bR.Z
 	if useL {
-		baseZ, baseW = aL[2], bL[2]
+		baseZ, baseW = aL.Z, bL.Z
 	}
-	xyzz[2] = float64(lambda*(aR[2]-aL[2])) + baseZ
-	xyzz[3] = float64(lambda*(bR[2]-bL[2])) + baseW
+	xyzz.Z = float64(lambda*(aR.Z-aL.Z)) + baseZ
+	xyzz.W = float64(lambda*(bR.Z-bL.Z)) + baseW
 	return xyzz
 }
 
@@ -176,9 +176,9 @@ func GetBarycentric(v la.Vec3, triPos la.Mat3, tolerance float64) la.Vec3 {
 	edges := la.Mat3{triPos[2].Sub(triPos[1]), triPos[0].Sub(triPos[2]), triPos[1].Sub(triPos[0])}
 	d2 := la.Vec3{la.Dot(edges[0], edges[0]), la.Dot(edges[1], edges[1]), la.Dot(edges[2], edges[2])}
 	longSide := 2
-	if d2[0] > d2[1] && d2[0] > d2[2] {
+	if d2.X > d2.Y && d2.X > d2.Z {
 		longSide = 0
-	} else if d2[1] > d2[2] {
+	} else if d2.Y > d2.Z {
 		longSide = 1
 	}
 	crossP := la.Cross(edges[0], edges[1])
@@ -190,32 +190,32 @@ func GetBarycentric(v la.Vec3, triPos la.Mat3, tolerance float64) la.Vec3 {
 		dv := v.Sub(triPos[i])
 		if la.Dot(dv, dv) < tol2 {
 			// exactly equal within tolerance of a vert
-			uvw[i] = 1
+			uvw.Set(i, 1)
 			return uvw
 		}
 	}
 
-	if d2[longSide] < tol2 { // point
+	if d2.At(longSide) < tol2 { // point
 		return la.Vec3{1, 0, 0}
-	} else if area2 > float64(d2[longSide]*tol2) { // triangle
+	} else if area2 > float64(d2.At(longSide)*tol2) { // triangle
 		for i := range 3 {
 			j := next3(i)
 			crossPv := la.Cross(edges[i], v.Sub(triPos[j]))
 			area2v := la.Dot(crossPv, crossPv)
 			// exactly on an edge within tolerance
-			if area2v < float64(d2[i]*tol2) {
-				uvw[i] = 0
+			if area2v < float64(d2.At(i)*tol2) {
+				uvw.Set(i, 0)
 			} else {
-				uvw[i] = la.Dot(crossPv, crossP)
+				uvw.Set(i, la.Dot(crossPv, crossP))
 			}
 		}
-		return uvw.DivS(uvw[0] + uvw[1] + uvw[2])
+		return uvw.DivS(uvw.X + uvw.Y + uvw.Z)
 	}
 	// line
 	nextV := next3(longSide)
-	alpha := la.Dot(v.Sub(triPos[nextV]), edges[longSide]) / d2[longSide]
-	uvw[longSide] = 0
-	uvw[nextV] = 1 - alpha
-	uvw[next3(nextV)] = alpha
+	alpha := la.Dot(v.Sub(triPos[nextV]), edges[longSide]) / d2.At(longSide)
+	uvw.Set(longSide, 0)
+	uvw.Set(nextV, 1-alpha)
+	uvw.Set(next3(nextV), alpha)
 	return uvw
 }

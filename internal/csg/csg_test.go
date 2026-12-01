@@ -129,10 +129,10 @@ func TestCSGDigest(t *testing.T) {
 				if c == k {
 					d += 1
 				}
-				tr[c][k] = d
+				tr[c].Set(k, d)
 			}
 		}
-		tr[3][0] += float64(3 * r.IntN(3))
+		tr[3].X += float64(3 * r.IntN(3))
 		return Leaf(mesh.NewShape(mesh.Shape(r.IntN(3)), tr))
 	}
 	for range 30 {

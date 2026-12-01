@@ -12,14 +12,18 @@ package la
 
 import "math"
 
+// The vectors are structs, not arrays: the compiler keeps a struct of up
+// to 4 fields in registers (SSA), but an array of more than 1 element in
+// memory, which made every vector operation loads and stores.
+
 // Vec2 is a 2D vector of float64.
-type Vec2 [2]float64
+type Vec2 struct{ X, Y float64 }
 
 // Vec3 is a 3D vector of float64.
-type Vec3 [3]float64
+type Vec3 struct{ X, Y, Z float64 }
 
 // Vec4 is a 4D vector of float64.
-type Vec4 [4]float64
+type Vec4 struct{ X, Y, Z, W float64 }
 
 // IVec3 is a triple of int32 indices, such as the vertices of a triangle.
 type IVec3 [3]int32
@@ -44,45 +48,45 @@ func Splat3(s float64) Vec3 { return Vec3{s, s, s} }
 // NaN3 returns a Vec3 of NaNs, which marks a vertex for removal.
 func NaN3() Vec3 { n := math.NaN(); return Vec3{n, n, n} }
 
-func (a Vec3) Add(b Vec3) Vec3 { return Vec3{a[0] + b[0], a[1] + b[1], a[2] + b[2]} }
-func (a Vec3) Sub(b Vec3) Vec3 { return Vec3{a[0] - b[0], a[1] - b[1], a[2] - b[2]} }
-func (a Vec3) Neg() Vec3       { return Vec3{-a[0], -a[1], -a[2]} }
+func (a Vec3) Add(b Vec3) Vec3 { return Vec3{a.X + b.X, a.Y + b.Y, a.Z + b.Z} }
+func (a Vec3) Sub(b Vec3) Vec3 { return Vec3{a.X - b.X, a.Y - b.Y, a.Z - b.Z} }
+func (a Vec3) Neg() Vec3       { return Vec3{-a.X, -a.Y, -a.Z} }
 
 // Mul multiplies component by component.
 func (a Vec3) Mul(b Vec3) Vec3 {
-	return Vec3{float64(a[0] * b[0]), float64(a[1] * b[1]), float64(a[2] * b[2])}
+	return Vec3{float64(a.X * b.X), float64(a.Y * b.Y), float64(a.Z * b.Z)}
 }
 
 // Div divides component by component.
-func (a Vec3) Div(b Vec3) Vec3 { return Vec3{a[0] / b[0], a[1] / b[1], a[2] / b[2]} }
+func (a Vec3) Div(b Vec3) Vec3 { return Vec3{a.X / b.X, a.Y / b.Y, a.Z / b.Z} }
 
 // Scale multiplies every component by s.
 func (a Vec3) Scale(s float64) Vec3 {
-	return Vec3{float64(a[0] * s), float64(a[1] * s), float64(a[2] * s)}
+	return Vec3{float64(a.X * s), float64(a.Y * s), float64(a.Z * s)}
 }
 
 // DivS divides every component by s.
-func (a Vec3) DivS(s float64) Vec3 { return Vec3{a[0] / s, a[1] / s, a[2] / s} }
+func (a Vec3) DivS(s float64) Vec3 { return Vec3{a.X / s, a.Y / s, a.Z / s} }
 
 // AddS adds s to every component.
-func (a Vec3) AddS(s float64) Vec3 { return Vec3{a[0] + s, a[1] + s, a[2] + s} }
+func (a Vec3) AddS(s float64) Vec3 { return Vec3{a.X + s, a.Y + s, a.Z + s} }
 
 // SubS subtracts s from every component.
-func (a Vec3) SubS(s float64) Vec3 { return Vec3{a[0] - s, a[1] - s, a[2] - s} }
+func (a Vec3) SubS(s float64) Vec3 { return Vec3{a.X - s, a.Y - s, a.Z - s} }
 
 // Dot is ((0 + a.x*b.x) + a.y*b.y) + a.z*b.z, as linalg's sum(a*b).
 func Dot(a, b Vec3) float64 {
-	s := 0 + float64(a[0]*b[0])
-	s = s + float64(a[1]*b[1])
-	return s + float64(a[2]*b[2])
+	s := 0 + float64(a.X*b.X)
+	s = s + float64(a.Y*b.Y)
+	return s + float64(a.Z*b.Z)
 }
 
 // Cross is the cross product a × b.
 func Cross(a, b Vec3) Vec3 {
 	return Vec3{
-		float64(a[1]*b[2]) - float64(a[2]*b[1]),
-		float64(a[2]*b[0]) - float64(a[0]*b[2]),
-		float64(a[0]*b[1]) - float64(a[1]*b[0]),
+		float64(a.Y*b.Z) - float64(a.Z*b.Y),
+		float64(a.Z*b.X) - float64(a.X*b.Z),
+		float64(a.X*b.Y) - float64(a.Y*b.X),
 	}
 }
 
@@ -99,7 +103,7 @@ func Normalize(a Vec3) Vec3 { return a.DivS(Length(a)) }
 // zero (shared.h).
 func SafeNormalize(a Vec3) Vec3 {
 	v := Normalize(a)
-	if !IsFinite(v[0]) {
+	if !IsFinite(v.X) {
 		return Vec3{}
 	}
 	return v
@@ -109,13 +113,13 @@ func SafeNormalize(a Vec3) Vec3 {
 func Distance2(a, b Vec3) float64 { return Length2(b.Sub(a)) }
 
 // Min is linalg's min: a < b ? a : b, per component (a NaN in a gives b).
-func Min(a, b Vec3) Vec3 { return Vec3{minf(a[0], b[0]), minf(a[1], b[1]), minf(a[2], b[2])} }
+func Min(a, b Vec3) Vec3 { return Vec3{minf(a.X, b.X), minf(a.Y, b.Y), minf(a.Z, b.Z)} }
 
 // Max is linalg's max: a < b ? b : a, per component (a NaN in a gives a).
-func Max(a, b Vec3) Vec3 { return Vec3{maxf(a[0], b[0]), maxf(a[1], b[1]), maxf(a[2], b[2])} }
+func Max(a, b Vec3) Vec3 { return Vec3{maxf(a.X, b.X), maxf(a.Y, b.Y), maxf(a.Z, b.Z)} }
 
 // Abs is the absolute value, per component.
-func Abs(a Vec3) Vec3 { return Vec3{math.Abs(a[0]), math.Abs(a[1]), math.Abs(a[2])} }
+func Abs(a Vec3) Vec3 { return Vec3{math.Abs(a.X), math.Abs(a.Y), math.Abs(a.Z)} }
 
 func minf(a, b float64) float64 {
 	if a < b {
@@ -141,18 +145,18 @@ func MaxF(a, b float64) float64 { return maxf(a, b) }
 func IsFinite(x float64) bool { return x-x == 0 }
 
 // AllFinite reports whether every component of a is finite.
-func AllFinite(a Vec3) bool { return IsFinite(a[0]) && IsFinite(a[1]) && IsFinite(a[2]) }
+func AllFinite(a Vec3) bool { return IsFinite(a.X) && IsFinite(a.Y) && IsFinite(a.Z) }
 
-func (a Vec2) Add(b Vec2) Vec2 { return Vec2{a[0] + b[0], a[1] + b[1]} }
-func (a Vec2) Sub(b Vec2) Vec2 { return Vec2{a[0] - b[0], a[1] - b[1]} }
+func (a Vec2) Add(b Vec2) Vec2 { return Vec2{a.X + b.X, a.Y + b.Y} }
+func (a Vec2) Sub(b Vec2) Vec2 { return Vec2{a.X - b.X, a.Y - b.Y} }
 
 // Scale multiplies every component by s.
-func (a Vec2) Scale(s float64) Vec2 { return Vec2{float64(a[0] * s), float64(a[1] * s)} }
+func (a Vec2) Scale(s float64) Vec2 { return Vec2{float64(a.X * s), float64(a.Y * s)} }
 
 // Dot2 is (0 + a.x*b.x) + a.y*b.y.
 func Dot2(a, b Vec2) float64 {
-	s := 0 + float64(a[0]*b[0])
-	return s + float64(a[1]*b[1])
+	s := 0 + float64(a.X*b.X)
+	return s + float64(a.Y*b.Y)
 }
 
 // Length2D is the Euclidean length of a.
@@ -160,12 +164,11 @@ func Length2D(a Vec2) float64 { return math.Sqrt(Dot2(a, a)) }
 
 // MulVec3 is m * v: ((col0*v.x + col1*v.y) + col2*v.z).
 func (m Mat3) MulVec3(v Vec3) Vec3 {
-	var r Vec3
-	for i := 0; i < 3; i++ {
-		s := float64(m[0][i]*v[0]) + float64(m[1][i]*v[1])
-		r[i] = s + float64(m[2][i]*v[2])
+	return Vec3{
+		float64(m[0].X*v.X) + float64(m[1].X*v.Y) + float64(m[2].X*v.Z),
+		float64(m[0].Y*v.X) + float64(m[1].Y*v.Y) + float64(m[2].Y*v.Z),
+		float64(m[0].Z*v.X) + float64(m[1].Z*v.Y) + float64(m[2].Z*v.Z),
 	}
-	return r
 }
 
 // Mul is the matrix product m * n.
@@ -177,18 +180,18 @@ func (m Mat3) Scale(s float64) Mat3 { return Mat3{m[0].Scale(s), m[1].Scale(s), 
 // Transpose returns the transpose of m.
 func (m Mat3) Transpose() Mat3 {
 	return Mat3{
-		{m[0][0], m[1][0], m[2][0]},
-		{m[0][1], m[1][1], m[2][1]},
-		{m[0][2], m[1][2], m[2][2]},
+		{m[0].X, m[1].X, m[2].X},
+		{m[0].Y, m[1].Y, m[2].Y},
+		{m[0].Z, m[1].Z, m[2].Z},
 	}
 }
 
 // Determinant follows linalg's expansion along the first column.
 func (m Mat3) Determinant() float64 {
 	x, y, z := m[0], m[1], m[2]
-	t0 := float64(x[0] * (float64(y[1]*z[2]) - float64(z[1]*y[2])))
-	t1 := float64(x[1] * (float64(y[2]*z[0]) - float64(z[2]*y[0])))
-	t2 := float64(x[2] * (float64(y[0]*z[1]) - float64(z[0]*y[1])))
+	t0 := float64(x.X * (float64(y.Y*z.Z) - float64(z.Y*y.Z)))
+	t1 := float64(x.Y * (float64(y.Z*z.X) - float64(z.Z*y.X)))
+	t2 := float64(x.Z * (float64(y.X*z.Y) - float64(z.X*y.Y)))
 	return (t0 + t1) + t2
 }
 
@@ -197,9 +200,9 @@ func (m Mat3) adjugate() Mat3 {
 	x, y, z := m[0], m[1], m[2]
 	d := func(a, b, c, e float64) float64 { return float64(a*b) - float64(c*e) }
 	return Mat3{
-		{d(y[1], z[2], z[1], y[2]), d(z[1], x[2], x[1], z[2]), d(x[1], y[2], y[1], x[2])},
-		{d(y[2], z[0], z[2], y[0]), d(z[2], x[0], x[2], z[0]), d(x[2], y[0], y[2], x[0])},
-		{d(y[0], z[1], z[0], y[1]), d(z[0], x[1], x[0], z[1]), d(x[0], y[1], y[0], x[1])},
+		{d(y.Y, z.Z, z.Y, y.Z), d(z.Y, x.Z, x.Y, z.Z), d(x.Y, y.Z, y.Y, x.Z)},
+		{d(y.Z, z.X, z.Z, y.X), d(z.Z, x.X, x.Z, z.X), d(x.Z, y.X, y.Z, x.X)},
+		{d(y.X, z.Y, z.X, y.Y), d(z.X, x.Y, x.X, z.Y), d(x.X, y.Y, y.X, x.Y)},
 	}
 }
 
@@ -214,15 +217,7 @@ func (m Mat3) Inverse() Mat3 {
 func (m Mat3x4) Mat3() Mat3 { return Mat3{m[0], m[1], m[2]} }
 
 // MulPoint is m * vec4(p, 1): (((col0*x + col1*y) + col2*z) + col3*1).
-func (m Mat3x4) MulPoint(p Vec3) Vec3 {
-	var r Vec3
-	for i := 0; i < 3; i++ {
-		s := float64(m[0][i]*p[0]) + float64(m[1][i]*p[1])
-		s = s + float64(m[2][i]*p[2])
-		r[i] = s + float64(m[3][i]*1.0)
-	}
-	return r
-}
+func (m Mat3x4) MulPoint(p Vec3) Vec3 { return m.mulVec4(p, 1) }
 
 // Compose is m * Mat4(n): the transform n followed by m.
 func (m Mat3x4) Compose(n Mat3x4) Mat3x4 {
@@ -235,13 +230,11 @@ func (m Mat3x4) Compose(n Mat3x4) Mat3x4 {
 }
 
 func (m Mat3x4) mulVec4(v Vec3, w float64) Vec3 {
-	var r Vec3
-	for i := 0; i < 3; i++ {
-		s := float64(m[0][i]*v[0]) + float64(m[1][i]*v[1])
-		s = s + float64(m[2][i]*v[2])
-		r[i] = s + float64(m[3][i]*w)
+	return Vec3{
+		float64(m[0].X*v.X) + float64(m[1].X*v.Y) + float64(m[2].X*v.Z) + float64(m[3].X*w),
+		float64(m[0].Y*v.X) + float64(m[1].Y*v.Y) + float64(m[2].Y*v.Z) + float64(m[3].Y*w),
+		float64(m[0].Z*v.X) + float64(m[1].Z*v.Y) + float64(m[2].Z*v.Z) + float64(m[3].Z*w),
 	}
-	return r
 }
 
 // AllFinite reports whether every entry of m is finite.
@@ -251,12 +244,10 @@ func (m Mat3x4) AllFinite() bool {
 
 // MulVec3 is m * v: ((col0*v.x + col1*v.y) + col2*v.z).
 func (m Mat2x3) MulVec3(v Vec3) Vec2 {
-	var r Vec2
-	for i := 0; i < 2; i++ {
-		s := float64(m[0][i]*v[0]) + float64(m[1][i]*v[1])
-		r[i] = s + float64(m[2][i]*v[2])
+	return Vec2{
+		float64(m[0].X*v.X) + float64(m[1].X*v.Y) + float64(m[2].X*v.Z),
+		float64(m[0].Y*v.X) + float64(m[1].Y*v.Y) + float64(m[2].Y*v.Z),
 	}
-	return r
 }
 
 // NormalTransform is the transform for normals that goes with transform:
@@ -291,3 +282,56 @@ const Precision = 1e-12
 
 // Pi is kPi.
 const Pi = 3.14159265358979323846264338327950288
+
+// At is v[i], for an index known only at run time.
+func (v Vec2) At(i int) float64 {
+	if i == 0 {
+		return v.X
+	}
+	return v.Y
+}
+
+// Set sets v[i] to x.
+func (v *Vec2) Set(i int, x float64) {
+	if i == 0 {
+		v.X = x
+	} else {
+		v.Y = x
+	}
+}
+
+// At is v[i], for an index known only at run time.
+func (v Vec3) At(i int) float64 {
+	switch i {
+	case 0:
+		return v.X
+	case 1:
+		return v.Y
+	}
+	return v.Z
+}
+
+// Set sets v[i] to x.
+func (v *Vec3) Set(i int, x float64) {
+	switch i {
+	case 0:
+		v.X = x
+	case 1:
+		v.Y = x
+	default:
+		v.Z = x
+	}
+}
+
+// At is v[i], for an index known only at run time.
+func (v Vec4) At(i int) float64 {
+	switch i {
+	case 0:
+		return v.X
+	case 1:
+		return v.Y
+	case 2:
+		return v.Z
+	}
+	return v.W
+}

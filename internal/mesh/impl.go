@@ -417,7 +417,7 @@ func (m *Impl) SetNormalsAndCoplanar() {
 		v := m.VertPos[he.Start(3*tri)]
 		n := la.Cross(m.VertPos[he.End(3*tri)].Sub(v), m.VertPos[he.End(3*tri+1)].Sub(v))
 		m.FaceNormal[tri] = la.Normalize(n)
-		if math.IsNaN(m.FaceNormal[tri][0]) {
+		if math.IsNaN(m.FaceNormal[tri].X) {
 			m.FaceNormal[tri] = la.Vec3{0, 0, 1}
 		}
 		pri[tri] = triPriority{la.Length2(n), tri}
@@ -718,6 +718,38 @@ func (m *Impl) CalculateVertNormals() {
 			vertHalfedge[v] = i
 		}
 	}
+	// The angle at the start of each halfedge, in its triangle, or -1 for a
+	// degenerate triangle, which is left out of the normal. The C++ computes
+	// each while walking round the vert, normalizing each edge twice; here
+	// they are computed triangle by triangle, the same values.
+	phi := make([]float64, len(he))
+	for tri := range int32(len(he) / 3) {
+		e := 3 * tri
+		v0, v1, v2 := he.Start(e), he.Start(e+1), he.Start(e+2)
+		if v0 < 0 || v1 < 0 || v2 < 0 {
+			continue // removed: not reached from any vert
+		}
+		p0, p1, p2 := m.VertPos[v0], m.VertPos[v1], m.VertPos[v2]
+		// d[i] is the direction of halfedge e+i
+		d := [3]la.Vec3{la.Normalize(p1.Sub(p0)), la.Normalize(p2.Sub(p1)), la.Normalize(p0.Sub(p2))}
+		for i := range 3 {
+			// at the start of halfedge e+i, between it and the one before
+			currEdge, prevEdge := d[i], d[(i+2)%3]
+			a := -1.0
+			if la.IsFinite(currEdge.X) && la.IsFinite(prevEdge.X) {
+				dot := -la.Dot(prevEdge, currEdge)
+				switch {
+				case dot >= 1:
+					a = 0
+				case dot <= -1:
+					a = la.Pi
+				default:
+					a = robust.Acos(dot)
+				}
+			}
+			phi[e+int32(i)] = a
+		}
+	}
 	for vert := range numVert {
 		firstEdge := vertHalfedge[vert]
 		if firstEdge == none { // not referenced
@@ -728,24 +760,8 @@ func (m *Impl) CalculateVertNormals() {
 		edge := firstEdge
 		for {
 			edge = NextHalfedge(he.Pair(edge))
-			v0 := he.Start(edge)
-			v1 := he.End(edge)
-			v2 := he.End(NextHalfedge(edge))
-			currEdge := la.Normalize(m.VertPos[v1].Sub(m.VertPos[v0]))
-			prevEdge := la.Normalize(m.VertPos[v0].Sub(m.VertPos[v2]))
-			// a degenerate triangle is left out of the normal
-			if la.IsFinite(currEdge[0]) && la.IsFinite(prevEdge[0]) {
-				dot := -la.Dot(prevEdge, currEdge)
-				var phi float64
-				switch {
-				case dot >= 1:
-					phi = 0
-				case dot <= -1:
-					phi = la.Pi
-				default:
-					phi = robust.Acos(dot)
-				}
-				normal = normal.Add(m.FaceNormal[edge/3].Scale(phi))
+			if a := phi[edge]; a >= 0 {
+				normal = normal.Add(m.FaceNormal[edge/3].Scale(a))
 			}
 			if edge == firstEdge {
 				break

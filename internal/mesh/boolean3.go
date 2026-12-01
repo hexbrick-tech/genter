@@ -77,42 +77,73 @@ func b2i(b bool) int32 {
 // shadow01 tests vert a0 of A against edge b1 (b1s to b1e) of B along x,
 // then y.
 func shadow01(expandP, forward bool, a0, b1, b1s, b1e int32, inA, inB *Impl) (int32, la.Vec2) {
-	a0x := inA.VertPos[a0][0]
-	b1sx := inB.VertPos[b1s][0]
-	b1ex := inB.VertPos[b1e][0]
-	a0xp := inA.VertNormal[a0][0]
-	b1sxp := inB.VertNormal[b1s][0]
-	b1exp := inB.VertNormal[b1e][0]
+	a0x, a0xp := inA.VertPos[a0].X, inA.VertNormal[a0].X
+	b1sx, b1sxp := inB.VertPos[b1s].X, inB.VertNormal[b1s].X
+	b1ex, b1exp := inB.VertPos[b1e].X, inB.VertNormal[b1e].X
 	var s01 int32
 	if forward {
-		s01 = b2i(robust.Shadows(a0x, b1ex, robust.WithSign(expandP, a0xp)-b1exp)) -
-			b2i(robust.Shadows(a0x, b1sx, robust.WithSign(expandP, a0xp)-b1sxp))
+		s01 = shadowXF(expandP, a0x, a0xp, b1sx, b1sxp, b1ex, b1exp)
 	} else {
-		s01 = b2i(robust.Shadows(b1sx, a0x, robust.WithSign(expandP, b1sxp)-a0xp)) -
-			b2i(robust.Shadows(b1ex, a0x, robust.WithSign(expandP, b1exp)-a0xp))
+		s01 = shadowXB(expandP, a0x, a0xp, b1sx, b1sxp, b1ex, b1exp)
 	}
-	nan := math.NaN()
-	yz01 := la.Vec2{nan, nan}
+	if s01 == 0 {
+		return 0, nan2()
+	}
+	return shadowY(expandP, forward, s01, a0, b1, b1s, b1e, inA, inB)
+}
 
-	if s01 != 0 {
-		yz01 = robust.Interpolate(inB.VertPos[b1s], inB.VertPos[b1e], inA.VertPos[a0][0])
-		b1pair := inB.Halfedge.Pair(b1)
-		dir := inB.FaceNormal[b1/3][1] + inB.FaceNormal[b1pair/3][1]
-		if forward {
-			if !robust.Shadows(inA.VertPos[a0][1], yz01[0], -dir) {
-				s01 = 0
-			}
-		} else {
-			if !robust.Shadows(yz01[0], inA.VertPos[a0][1], robust.WithSign(expandP, dir)) {
-				s01 = 0
-			}
+func nan2() la.Vec2 {
+	nan := math.NaN()
+	return la.Vec2{nan, nan}
+}
+
+// shadowXF is the first part of shadow01: vert a0 (x, and its normal's x)
+// against the ends of edge b1 along x. When it is 0, so is shadow01, with
+// NaN yz.
+// It is two functions, forward (shadowXF) and not (shadowXB), so that
+// each is inlined.
+func shadowXF(expandP bool, a0x, a0xp, b1sx, b1sxp, b1ex, b1exp float64) int32 {
+	return b2i(robust.Shadows(a0x, b1ex, robust.WithSign(expandP, a0xp)-b1exp)) -
+		b2i(robust.Shadows(a0x, b1sx, robust.WithSign(expandP, a0xp)-b1sxp))
+}
+
+func shadowXB(expandP bool, a0x, a0xp, b1sx, b1sxp, b1ex, b1exp float64) int32 {
+	return b2i(robust.Shadows(b1sx, a0x, robust.WithSign(expandP, b1sxp)-a0xp)) -
+		b2i(robust.Shadows(b1ex, a0x, robust.WithSign(expandP, b1exp)-a0xp))
+}
+
+// shadowY is the rest of shadow01, for s01 (from shadowXF or shadowXB)
+// not 0.
+func shadowY(expandP, forward bool, s01, a0, b1, b1s, b1e int32, inA, inB *Impl) (int32, la.Vec2) {
+	yz01 := robust.Interpolate(inB.VertPos[b1s], inB.VertPos[b1e], inA.VertPos[a0].X)
+	b1pair := inB.Halfedge.Pair(b1)
+	dir := inB.FaceNormal[b1/3].Y + inB.FaceNormal[b1pair/3].Y
+	if forward {
+		if !robust.Shadows(inA.VertPos[a0].Y, yz01.X, -dir) {
+			s01 = 0
+		}
+	} else {
+		if !robust.Shadows(yz01.X, inA.VertPos[a0].Y, robust.WithSign(expandP, dir)) {
+			s01 = 0
 		}
 	}
 	return s01, yz01
 }
 
-// kernel11 intersects edge p1 of P with edge q1 of Q, projected along z.
-func kernel11(expandP bool, inP, inQ *Impl, p1, p1s, p1e, q1, q1s, q1e int32) (int32, la.Vec4) {
+// shadow is a result of shadow01.
+type shadow struct {
+	s  int32
+	yz la.Vec2
+}
+
+// kernel11 intersects edge p1 (p1s to p1e) of P with edge q1 (q1s to q1e)
+// of Q, projected along z, from the shadow01 of P's verts on q1 (sps, spe)
+// and of Q's verts on p1 (sqs, sqe).
+func kernel11(expandP bool, inP, inQ *Impl, p1, p1s, p1e, q1, q1s, q1e int32, sps, spe, sqs, sqe *shadow) (int32, la.Vec4) {
+	p0 := [2]int32{p1s, p1e}
+	q0 := [2]int32{q1s, q1e}
+	sp := [2]*shadow{sps, spe}
+	sq := [2]*shadow{sqs, sqe}
 	nan := math.NaN()
 	xyzz11 := la.Vec4{nan, nan, nan, nan}
 	var s11 int32
@@ -124,11 +155,10 @@ func kernel11(expandP bool, inP, inQ *Impl, p1, p1s, p1e, q1, q1s, q1e int32) (i
 	// intersection is between them.
 	shadows := false
 
-	p0 := [2]int32{p1s, p1e}
 	for i := range 2 {
-		s01, yz01 := shadow01(expandP, true, p0[i], q1, q1s, q1e, inP, inQ)
+		s01, yz01 := sp[i].s, sp[i].yz
 		// NaN: they do not overlap
-		if la.IsFinite(yz01[0]) {
+		if la.IsFinite(yz01.X) {
 			if i == 0 {
 				s11 -= s01
 			} else {
@@ -137,16 +167,15 @@ func kernel11(expandP bool, inP, inQ *Impl, p1, p1s, p1e, q1, q1s, q1e int32) (i
 			if k < 2 && (k == 0 || (s01 != 0) != shadows) {
 				shadows = s01 != 0
 				pRL[k] = inP.VertPos[p0[i]]
-				qRL[k] = la.Vec3{pRL[k][0], yz01[0], yz01[1]}
+				qRL[k] = la.Vec3{pRL[k].X, yz01.X, yz01.Y}
 				k++
 			}
 		}
 	}
 
-	q0 := [2]int32{q1s, q1e}
 	for i := range 2 {
-		s10, yz10 := shadow01(expandP, false, q0[i], p1, p1s, p1e, inQ, inP)
-		if la.IsFinite(yz10[0]) {
+		s10, yz10 := sq[i].s, sq[i].yz
+		if la.IsFinite(yz10.X) {
 			if i == 0 {
 				s11 -= s10
 			} else {
@@ -155,7 +184,7 @@ func kernel11(expandP bool, inP, inQ *Impl, p1, p1s, p1e, q1, q1s, q1e int32) (i
 			if k < 2 && (k == 0 || (s10 != 0) != shadows) {
 				shadows = s10 != 0
 				qRL[k] = inQ.VertPos[q0[i]]
-				pRL[k] = la.Vec3{qRL[k][0], yz10[0], yz10[1]}
+				pRL[k] = la.Vec3{qRL[k].X, yz10.X, yz10.Y}
 				k++
 			}
 		}
@@ -167,10 +196,10 @@ func kernel11(expandP bool, inP, inQ *Impl, p1, p1s, p1e, q1, q1s, q1e int32) (i
 	xyzz11 = robust.Intersect(pRL[0], pRL[1], qRL[0], qRL[1])
 
 	p1pair := inP.Halfedge.Pair(p1)
-	dirP := inP.FaceNormal[p1/3][2] + inP.FaceNormal[p1pair/3][2]
+	dirP := inP.FaceNormal[p1/3].Z + inP.FaceNormal[p1pair/3].Z
 	q1pair := inQ.Halfedge.Pair(q1)
-	dirQ := inQ.FaceNormal[q1/3][2] + inQ.FaceNormal[q1pair/3][2]
-	if !robust.Shadows(xyzz11[2], xyzz11[3], robust.WithSign(expandP, dirP)-dirQ) {
+	dirQ := inQ.FaceNormal[q1/3].Z + inQ.FaceNormal[q1pair/3].Z
+	if !robust.Shadows(xyzz11.Z, xyzz11.W, robust.WithSign(expandP, dirP)-dirQ) {
 		s11 = 0
 	}
 	return s11, xyzz11
@@ -178,6 +207,15 @@ func kernel11(expandP bool, inP, inQ *Impl, p1, p1s, p1e, q1, q1s, q1e int32) (i
 
 // kernel02 tests vert a0 of A against face b2 of B, projected along z.
 func kernel02(expandP, forward bool, inA, inB *Impl, a0, b2 int32, edgeB *[3]faceEdge) (int32, float64) {
+	var sh [3]shadow
+	for i := range 3 {
+		sh[i].s, sh[i].yz = shadow01(expandP, forward, a0, edgeB[i].edge, edgeB[i].start, edgeB[i].end, inA, inB)
+	}
+	return kernel02From(expandP, forward, inA, inB, a0, b2, edgeB, &sh)
+}
+
+// kernel02From is kernel02 from the shadow01 of a0 on each edge of b2.
+func kernel02From(expandP, forward bool, inA, inB *Impl, a0, b2 int32, edgeB *[3]faceEdge, sh *[3]shadow) (int32, float64) {
 	var s02 int32
 
 	// for yzzRL[k], k == 0 is the left and k == 1 the right
@@ -186,8 +224,8 @@ func kernel02(expandP, forward bool, inA, inB *Impl, a0, b2 int32, edgeB *[3]fac
 	shadows := false
 
 	for i := range 3 {
-		s01, yz01 := shadow01(expandP, forward, a0, edgeB[i].edge, edgeB[i].start, edgeB[i].end, inA, inB)
-		if la.IsFinite(yz01[0]) {
+		s01, yz01 := sh[i].s, sh[i].yz
+		if la.IsFinite(yz01.X) {
 			if forward == edgeB[i].isForward {
 				s02 -= s01
 			} else {
@@ -195,7 +233,7 @@ func kernel02(expandP, forward bool, inA, inB *Impl, a0, b2 int32, edgeB *[3]fac
 			}
 			if k < 2 && (k == 0 || (s01 != 0) != shadows) {
 				shadows = s01 != 0
-				yzzRL[k] = la.Vec3{yz01[0], yz01[1], yz01[1]}
+				yzzRL[k] = la.Vec3{yz01.X, yz01.Y, yz01.Y}
 				k++
 			}
 		}
@@ -205,13 +243,13 @@ func kernel02(expandP, forward bool, inA, inB *Impl, a0, b2 int32, edgeB *[3]fac
 		return 0, math.NaN()
 	}
 	vertPosA := inA.VertPos[a0]
-	z02 := robust.Interpolate(yzzRL[0], yzzRL[1], vertPosA[1])[1]
+	z02 := robust.Interpolate(yzzRL[0], yzzRL[1], vertPosA.Y).Y
 	if forward {
-		if !robust.Shadows(vertPosA[2], z02, -inB.FaceNormal[b2][2]) {
+		if !robust.Shadows(vertPosA.Z, z02, -inB.FaceNormal[b2].Z) {
 			s02 = 0
 		}
 	} else {
-		if !robust.Shadows(z02, vertPosA[2], robust.WithSign(expandP, inB.FaceNormal[b2][2])) {
+		if !robust.Shadows(z02, vertPosA.Z, robust.WithSign(expandP, inB.FaceNormal[b2].Z)) {
 			s02 = 0
 		}
 	}
@@ -219,6 +257,11 @@ func kernel02(expandP, forward bool, inA, inB *Impl, a0, b2 int32, edgeB *[3]fac
 }
 
 // kernel12 intersects edge a1 of A with face b2 of B.
+//
+// The C++ calls Kernel02 for both verts of a1 and Kernel11 for each edge of
+// b2, which between them test each vert of a1 on each edge of b2 twice, and
+// each vert of b2 on a1 twice (Shadow01). Here each is tested once: the
+// same values, in the same order.
 func kernel12(expandP, forward bool, inA, inB, inP, inQ *Impl, a1, b2 int32) (int32, la.Vec3) {
 	var x12 int32
 
@@ -230,35 +273,93 @@ func kernel12(expandP, forward bool, inA, inB, inP, inQ *Impl, a1, b2 int32) (in
 	edgeAStart := inA.Halfedge.Start(a1)
 	edgeAEnd := inA.Halfedge.End(a1)
 	edgeB := loadFaceEdges(inB.Halfedge, b2)
+	vertA := [2]int32{edgeAStart, edgeAEnd}
 
-	for _, vertA := range [2]int32{edgeAStart, edgeAEnd} {
-		s, z := kernel02(expandP, forward, inA, inB, vertA, b2, &edgeB)
+	// the x of each vert, and of its normal: a1's two, and b2's three
+	ax0, axp0 := inA.VertPos[edgeAStart].X, inA.VertNormal[edgeAStart].X
+	ax1, axp1 := inA.VertPos[edgeAEnd].X, inA.VertNormal[edgeAEnd].X
+	var vertB [3]int32
+	var bx, bxp [3]float64
+	for v := range 3 {
+		vertB[v] = inB.Halfedge.Start(3*b2 + int32(v))
+		bx[v], bxp[v] = inB.VertPos[vertB[v]].X, inB.VertNormal[vertB[v]].X
+	}
+	// the ends of edge i of b2, as verts of b2 (it joins i and i+1)
+	var endB [3][2]int
+	for i := range 3 {
+		endB[i] = [2]int{i, next3(i)}
+		if !edgeB[i].isForward {
+			endB[i] = [2]int{next3(i), i}
+		}
+	}
+
+	// shA[j][i]: vert j of a1 on edge i of b2; shB[v]: vert v of b2 on a1
+	nan := nan2()
+	var shA [2][3]shadow
+	for i := range 3 {
+		vs, ve := endB[i][0], endB[i][1]
+		var s0, s1 int32
+		if forward {
+			s0 = shadowXF(expandP, ax0, axp0, bx[vs], bxp[vs], bx[ve], bxp[ve])
+			s1 = shadowXF(expandP, ax1, axp1, bx[vs], bxp[vs], bx[ve], bxp[ve])
+		} else {
+			s0 = shadowXB(expandP, ax0, axp0, bx[vs], bxp[vs], bx[ve], bxp[ve])
+			s1 = shadowXB(expandP, ax1, axp1, bx[vs], bxp[vs], bx[ve], bxp[ve])
+		}
+		shA[0][i] = shadow{0, nan}
+		if s0 != 0 {
+			shA[0][i].s, shA[0][i].yz = shadowY(expandP, forward, s0, edgeAStart, edgeB[i].edge, edgeB[i].start, edgeB[i].end, inA, inB)
+		}
+		shA[1][i] = shadow{0, nan}
+		if s1 != 0 {
+			shA[1][i].s, shA[1][i].yz = shadowY(expandP, forward, s1, edgeAEnd, edgeB[i].edge, edgeB[i].start, edgeB[i].end, inA, inB)
+		}
+	}
+	var shB [3]shadow
+	for v := range 3 {
+		var s int32
+		if forward {
+			s = shadowXB(expandP, bx[v], bxp[v], ax0, axp0, ax1, axp1)
+		} else {
+			s = shadowXF(expandP, bx[v], bxp[v], ax0, axp0, ax1, axp1)
+		}
+		shB[v] = shadow{0, nan}
+		if s != 0 {
+			shB[v].s, shB[v].yz = shadowY(expandP, !forward, s, vertB[v], a1, edgeAStart, edgeAEnd, inB, inA)
+		}
+	}
+
+	for j := range 2 {
+		s, z := kernel02From(expandP, forward, inA, inB, vertA[j], b2, &edgeB, &shA[j])
 		if la.IsFinite(z) {
-			if (vertA == edgeAStart) == forward {
+			if (j == 0) == forward {
 				x12 += s
 			} else {
 				x12 -= s
 			}
 			if k < 2 && (k == 0 || (s != 0) != shadows) {
 				shadows = s != 0
-				p := inA.VertPos[vertA]
-				xzyLR0[k] = la.Vec3{p[0], p[2], p[1]}
+				p := inA.VertPos[vertA[j]]
+				xzyLR0[k] = la.Vec3{p.X, p.Z, p.Y}
 				xzyLR1[k] = xzyLR0[k]
-				xzyLR1[k][1] = z
+				xzyLR1[k].Y = z
 				k++
 			}
 		}
 	}
 
 	for i := range 3 {
+		// edge i of b2 joins its verts i and i+1
+		e := &edgeB[i]
+		vs, ve := endB[i][0], endB[i][1]
 		var s int32
 		var xyzz la.Vec4
 		if forward {
-			s, xyzz = kernel11(expandP, inP, inQ, a1, edgeAStart, edgeAEnd, edgeB[i].edge, edgeB[i].start, edgeB[i].end)
+			s, xyzz = kernel11(expandP, inP, inQ, a1, edgeAStart, edgeAEnd, e.edge, e.start, e.end, &shA[0][i], &shA[1][i], &shB[vs], &shB[ve])
 		} else {
-			s, xyzz = kernel11(expandP, inP, inQ, edgeB[i].edge, edgeB[i].start, edgeB[i].end, a1, edgeAStart, edgeAEnd)
+			s, xyzz = kernel11(expandP, inP, inQ, e.edge, e.start, e.end, a1, edgeAStart, edgeAEnd, &shB[vs], &shB[ve], &shA[0][i], &shA[1][i])
 		}
-		if la.IsFinite(xyzz[0]) {
+		if la.IsFinite(xyzz.X) {
 			if edgeB[i].isForward {
 				x12 -= s
 			} else {
@@ -266,11 +367,11 @@ func kernel12(expandP, forward bool, inA, inB, inP, inQ *Impl, a1, b2 int32) (in
 			}
 			if k < 2 && (k == 0 || (s != 0) != shadows) {
 				shadows = s != 0
-				xzyLR0[k] = la.Vec3{xyzz[0], xyzz[2], xyzz[1]}
+				xzyLR0[k] = la.Vec3{xyzz.X, xyzz.Z, xyzz.Y}
 				xzyLR1[k] = xzyLR0[k]
-				xzyLR1[k][1] = xyzz[3]
+				xzyLR1[k].Y = xyzz.W
 				if !forward {
-					xzyLR0[k][1], xzyLR1[k][1] = xzyLR1[k][1], xzyLR0[k][1]
+					xzyLR0[k].Y, xzyLR1[k].Y = xzyLR1[k].Y, xzyLR0[k].Y
 				}
 				k++
 			}
@@ -281,7 +382,7 @@ func kernel12(expandP, forward bool, inA, inB, inP, inQ *Impl, a1, b2 int32) (in
 		return 0, la.NaN3()
 	}
 	xzyy := robust.Intersect(xzyLR0[0], xzyLR0[1], xzyLR1[0], xzyLR1[1])
-	return x12, la.Vec3{xzyy[0], xzyy[2], xzyy[1]}
+	return x12, la.Vec3{xzyy.X, xzyy.Z, xzyy.Y}
 }
 
 // intersect12 finds the edges of P crossing faces of Q (forward), or the
@@ -308,7 +409,7 @@ func intersect12(inP, inQ *Impl, expandP, forward bool) intersections {
 	var result intersections
 	for _, pr := range pairs {
 		x12, v12 := kernel12(expandP, forward, a, b, inP, inQ, pr.Query, pr.Leaf)
-		if la.IsFinite(v12[0]) {
+		if la.IsFinite(v12.X) {
 			if forward {
 				result.p1q2 = append(result.p1q2, [2]int32{pr.Query, pr.Leaf})
 			} else {
@@ -364,6 +465,9 @@ func winding03(inP, inQ *Impl, p1q2 [][2]int32, expandP, forward bool) []int32 {
 	}
 
 	uA := newDisjointSets(a.NumVert())
+	// p1q2 is sorted by edge, and the edges come in order: the C++'s
+	// lower_bound for each is i, which only moves forward
+	i := 0
 	for edge := range int32(len(a.Halfedge)) {
 		start := a.Halfedge.Start(edge)
 		end := a.Halfedge.End(edge)
@@ -371,15 +475,9 @@ func winding03(inP, inQ *Impl, p1q2 [][2]int32, expandP, forward bool) []int32 {
 			continue
 		}
 		// is the edge broken?
-		i, _ := slices.BinarySearchFunc(p1q2, edge, func(pair [2]int32, e int32) int {
-			if pair[index] < e {
-				return -1
-			}
-			if pair[index] > e {
-				return 1
-			}
-			return 0
-		})
+		for i < len(p1q2) && p1q2[i][index] < edge {
+			i++
+		}
 		if i == len(p1q2) || p1q2[i][index] != edge {
 			uA.unite(uint32(start), uint32(end))
 		}

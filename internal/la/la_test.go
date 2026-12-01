@@ -64,7 +64,7 @@ func FuzzInverse(f *testing.F) {
 	f.Fuzz(func(t *testing.T, a, b, c, d, e, g, h, i, j float64) {
 		m := Mat3{{a, b, c}, {d, e, g}, {h, i, j}}
 		for _, col := range m {
-			for _, x := range col {
+			for _, x := range [3]float64{col.X, col.Y, col.Z} {
 				if !IsFinite(x) || math.Abs(x) > 1e6 || (x != 0 && math.Abs(x) < 1e-6) {
 					return
 				}
@@ -81,7 +81,7 @@ func FuzzInverse(f *testing.F) {
 				if col == row {
 					want = 1
 				}
-				if math.Abs(p[col][row]-want) > 1e-6 {
+				if math.Abs(p[col].At(row)-want) > 1e-6 {
 					t.Fatalf("m * inverse(m) = %v", p)
 				}
 			}

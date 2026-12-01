@@ -19,7 +19,7 @@ func turn180(polys [][]la.Vec2) [][]la.Vec2 {
 	for i, poly := range polys {
 		out[i] = make([]la.Vec2, len(poly))
 		for j, v := range poly {
-			out[i][j] = la.Vec2{v[0] * -1, v[1] * -1}
+			out[i][j] = la.Vec2{v.X * -1, v.Y * -1}
 		}
 	}
 	return out
@@ -29,8 +29,8 @@ func duplicate(polys [][]la.Vec2) [][]la.Vec2 {
 	xMin, xMax := math.Inf(1), math.Inf(-1)
 	for _, poly := range polys {
 		for _, v := range poly {
-			xMin = la.StdMin(xMin, v[0])
-			xMax = la.StdMax(xMax, v[0])
+			xMin = la.StdMin(xMin, v.X)
+			xMax = la.StdMax(xMax, v.X)
 		}
 	}
 	shift := xMax - xMin
@@ -38,7 +38,7 @@ func duplicate(polys [][]la.Vec2) [][]la.Vec2 {
 	for _, poly := range polys {
 		p := make([]la.Vec2, len(poly))
 		for j, v := range poly {
-			p[j] = la.Vec2{v[0] + shift, v[1]}
+			p[j] = la.Vec2{v.X + shift, v.Y}
 		}
 		out = append(out, p)
 	}
@@ -153,8 +153,8 @@ func readPolygonTests(t *testing.T, file string) []polyCase {
 			n := int(num())
 			poly := make([]la.Vec2, n)
 			for j := range poly {
-				poly[j][0] = num()
-				poly[j][1] = num()
+				poly[j].X = num()
+				poly[j].Y = num()
 			}
 			c.polys = append(c.polys, poly)
 		}

@@ -41,16 +41,16 @@ func cubeSTL() genter.MeshGL {
 			cube.TriVerts = append(cube.TriVerts, vert)
 			vert++
 			for j := range 3 {
-				triPos[i][j] = float64(in.VertProperties[int(in.NumProp)*int(in.TriVerts[3*tri+i])+j])
+				triPos[i].Set(j, float64(in.VertProperties[int(in.NumProp)*int(in.TriVerts[3*tri+i])+j]))
 			}
 		}
 		normal := la.Normalize(la.Cross(triPos[1].Sub(triPos[0]), triPos[2].Sub(triPos[0])))
 		for i := range 3 {
 			for j := range 3 {
-				cube.VertProperties = append(cube.VertProperties, float32(triPos[i][j]))
+				cube.VertProperties = append(cube.VertProperties, float32(triPos[i].At(j)))
 			}
 			for j := range 3 {
-				cube.VertProperties = append(cube.VertProperties, float32(normal[j]))
+				cube.VertProperties = append(cube.VertProperties, float32(normal.At(j)))
 			}
 		}
 	}

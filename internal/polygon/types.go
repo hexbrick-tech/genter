@@ -141,7 +141,7 @@ func EmptyRect() Rect {
 
 // NewRect is the Rect spanning a and b.
 func NewRect(a, b la.Vec2) Rect {
-	return Rect{la.Vec2{la.MinF(a[0], b[0]), la.MinF(a[1], b[1])}, la.Vec2{la.MaxF(a[0], b[0]), la.MaxF(a[1], b[1])}}
+	return Rect{la.Vec2{la.MinF(a.X, b.X), la.MinF(a.Y, b.Y)}, la.Vec2{la.MaxF(a.X, b.X), la.MaxF(a.Y, b.Y)}}
 }
 
 // Size is Max - Min.
@@ -149,23 +149,23 @@ func (r Rect) Size() la.Vec2 { return r.Max.Sub(r.Min) }
 
 // Scale is the largest absolute coordinate of any point inside.
 func (r Rect) Scale() float64 {
-	ax := la.MaxF(math.Abs(r.Min[0]), math.Abs(r.Max[0]))
-	ay := la.MaxF(math.Abs(r.Min[1]), math.Abs(r.Max[1]))
+	ax := la.MaxF(math.Abs(r.Min.X), math.Abs(r.Max.X))
+	ay := la.MaxF(math.Abs(r.Min.Y), math.Abs(r.Max.Y))
 	return la.MaxF(ax, ay)
 }
 
 // Contains reports whether p is inside, boundary included.
 func (r Rect) Contains(p la.Vec2) bool {
-	return p[0] >= r.Min[0] && p[1] >= r.Min[1] && r.Max[0] >= p[0] && r.Max[1] >= p[1]
+	return p.X >= r.Min.X && p.Y >= r.Min.Y && r.Max.X >= p.X && r.Max.Y >= p.Y
 }
 
 // DoesOverlap reports whether the two Rects touch.
 func (r Rect) DoesOverlap(o Rect) bool {
-	return r.Min[0] <= o.Max[0] && r.Min[1] <= o.Max[1] && r.Max[0] >= o.Min[0] && r.Max[1] >= o.Min[1]
+	return r.Min.X <= o.Max.X && r.Min.Y <= o.Max.Y && r.Max.X >= o.Min.X && r.Max.Y >= o.Min.Y
 }
 
 // Union grows r to contain p.
 func (r *Rect) Union(p la.Vec2) {
-	r.Min = la.Vec2{la.MinF(r.Min[0], p[0]), la.MinF(r.Min[1], p[1])}
-	r.Max = la.Vec2{la.MaxF(r.Max[0], p[0]), la.MaxF(r.Max[1], p[1])}
+	r.Min = la.Vec2{la.MinF(r.Min.X, p.X), la.MinF(r.Min.Y, p.Y)}
+	r.Max = la.Vec2{la.MaxF(r.Max.X, p.X), la.MaxF(r.Max.Y, p.Y)}
 }

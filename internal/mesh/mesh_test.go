@@ -78,7 +78,7 @@ func FuzzCubeMeshGL(f *testing.F) {
 		axis := la.Normalize(la.Vec3{r.NormFloat64(), r.NormFloat64(), r.NormFloat64()})
 		angle := r.Float64() * 2 * math.Pi
 		c, s := math.Cos(angle), math.Sin(angle)
-		x, y, z := axis[0], axis[1], axis[2]
+		x, y, z := axis.X, axis.Y, axis.Z
 		rot := la.Mat3{
 			{c + x*x*(1-c), y*x*(1-c) + z*s, z*x*(1-c) - y*s},
 			{x*y*(1-c) - z*s, c + y*y*(1-c), z*y*(1-c) + x*s},
@@ -97,7 +97,7 @@ func FuzzCubeMeshGL(f *testing.F) {
 			for k := range 3 {
 				v := int(gl.TriVerts[3*tri+(k+rotK)%3])
 				p := rot.MulVec3(gl.GetVertPos(v)).Scale(scale).Add(shift)
-				out.VertProperties = append(out.VertProperties, p[0], p[1], p[2], r.Float64(), r.Float64())
+				out.VertProperties = append(out.VertProperties, p.X, p.Y, p.Z, r.Float64(), r.Float64())
 				idx := uint64(out.NumVert() - 1)
 				out.TriVerts = append(out.TriVerts, idx)
 				// merge to the first property vertex at the same corner
@@ -170,7 +170,7 @@ func TestCrossPlatformDigest(t *testing.T) {
 				if c == k {
 					d += 1
 				}
-				tr[c][k] = d
+				tr[c].Set(k, d)
 			}
 		}
 		tr[3] = tr[3].Add(la.Vec3{r.NormFloat64(), r.NormFloat64(), r.NormFloat64()})
@@ -186,7 +186,7 @@ func TestCrossPlatformDigest(t *testing.T) {
 			put(v)
 		}
 		for _, n := range m.VertNormal {
-			put(math.Float64bits(n[0]) ^ math.Float64bits(n[1])<<1 ^ math.Float64bits(n[2])<<2)
+			put(math.Float64bits(n.X) ^ math.Float64bits(n.Y)<<1 ^ math.Float64bits(n.Z)<<2)
 		}
 		put(math.Float64bits(m.Volume()))
 		put(math.Float64bits(m.SurfaceArea()))

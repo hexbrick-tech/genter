@@ -32,10 +32,10 @@ func GetMeshGL[P Precision, I Index](m *Impl, normalIdx int) MeshGLP[P, I] {
 	numHalfedge := len(m.HalfedgeTangent)
 	out.HalfedgeTangent = make([]P, 4*numHalfedge)
 	for i, t := range m.HalfedgeTangent {
-		out.HalfedgeTangent[4*i] = P(t[0])
-		out.HalfedgeTangent[4*i+1] = P(t[1])
-		out.HalfedgeTangent[4*i+2] = P(t[2])
-		out.HalfedgeTangent[4*i+3] = P(t[3])
+		out.HalfedgeTangent[4*i] = P(t.X)
+		out.HalfedgeTangent[4*i+1] = P(t.Y)
+		out.HalfedgeTangent[4*i+2] = P(t.Z)
+		out.HalfedgeTangent[4*i+3] = P(t.W)
 	}
 
 	// sort the triangles into runs
@@ -81,7 +81,7 @@ func GetMeshGL[P Precision, I Index](m *Impl, normalIdx int) MeshGLP[P, I] {
 		if !isOriginal {
 			for col := range 4 {
 				for row := range 3 {
-					out.RunTransform = append(out.RunTransform, P(rel.Transform[col][row]))
+					out.RunTransform = append(out.RunTransform, P(rel.Transform[col].At(row)))
 				}
 			}
 		}
@@ -122,9 +122,9 @@ func GetMeshGL[P Precision, I Index](m *Impl, normalIdx int) MeshGLP[P, I] {
 	if numProp == 0 {
 		out.VertProperties = make([]P, 3*numVert)
 		for i, v := range m.VertPos {
-			out.VertProperties[3*i] = P(v[0])
-			out.VertProperties[3*i+1] = P(v[1])
-			out.VertProperties[3*i+2] = P(v[2])
+			out.VertProperties[3*i] = P(v.X)
+			out.VertProperties[3*i+1] = P(v.Y)
+			out.VertProperties[3*i+2] = P(v.Z)
 		}
 		return out
 	}
@@ -160,7 +160,7 @@ func GetMeshGL[P Precision, I Index](m *Impl, normalIdx int) MeshGLP[P, I] {
 				bins[vert] = append(bins[vert], vertPropPair{prop, idx})
 
 				pos := m.VertPos[vert]
-				out.VertProperties = append(out.VertProperties, P(pos[0]), P(pos[1]), P(pos[2]))
+				out.VertProperties = append(out.VertProperties, P(pos.X), P(pos.Y), P(pos.Z))
 				for p := range numProp {
 					out.VertProperties = append(out.VertProperties, P(m.Properties[int(prop)*numProp+p]))
 				}
@@ -173,7 +173,7 @@ func GetMeshGL[P Precision, I Index](m *Impl, normalIdx int) MeshGLP[P, I] {
 					start := len(out.VertProperties) - stride
 					var normal la.Vec3
 					for k := range 3 {
-						normal[k] = float64(out.VertProperties[start+3+normalIdx+k])
+						normal.Set(k, float64(out.VertProperties[start+3+normalIdx+k]))
 					}
 					runHasN := !isOriginal && out.RunFlags[run]&2 != 0
 					if !isOriginal && !runHasN {
@@ -190,7 +190,7 @@ func GetMeshGL[P Precision, I Index](m *Impl, normalIdx int) MeshGLP[P, I] {
 					}
 					normal = la.SafeNormalize(normal)
 					for k := range 3 {
-						out.VertProperties[start+3+normalIdx+k] = P(normal[k])
+						out.VertProperties[start+3+normalIdx+k] = P(normal.At(k))
 					}
 				}
 

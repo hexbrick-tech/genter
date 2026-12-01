@@ -14,9 +14,9 @@ import (
 
 func buildTwoDTreeImpl(points []PolyVert, sortX bool) {
 	if sortX {
-		slices.SortStableFunc(points, func(a, b PolyVert) int { return cmpLess(a.Pos[0], b.Pos[0]) })
+		slices.SortStableFunc(points, func(a, b PolyVert) int { return cmpLess(a.Pos.X, b.Pos.X) })
 	} else {
-		slices.SortStableFunc(points, func(a, b PolyVert) int { return cmpLess(a.Pos[1], b.Pos[1]) })
+		slices.SortStableFunc(points, func(a, b PolyVert) int { return cmpLess(a.Pos.Y, b.Pos.Y) })
 	}
 	if len(points) < 2 {
 		return
@@ -88,11 +88,11 @@ func QueryTwoDTree(points []PolyVert, r Rect, out []int32) []int32 {
 		mid := lo + (hi-lo)/2
 		middle := points[mid]
 		if level%2 == 0 {
-			left.Max[0] = middle.Pos[0]
-			right.Min[0] = middle.Pos[0]
+			left.Max.X = middle.Pos.X
+			right.Min.X = middle.Pos.X
 		} else {
-			left.Max[1] = middle.Pos[1]
-			right.Min[1] = middle.Pos[1]
+			left.Max.Y = middle.Pos.Y
+			right.Min.Y = middle.Pos.Y
 		}
 
 		if r.Contains(middle.Pos) {
