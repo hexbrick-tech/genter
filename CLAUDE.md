@@ -88,5 +88,6 @@ manifold-3d は Emscripten（libc++）でビルドされているので、順序
 - PGO: 代表的な負荷でネイティブのプロファイルを取り `default.pgo` にする。wasm での効果は実測で確かめる。
 - `wasm-opt -O3` と TinyGo は比較用（要検証）。
 - ベンチマーク比較は `benchstat`。wasm 上では Node（`go_js_wasm_exec`）か wazero / wasmtime で実行する。**判断は wasm 上の数値で行う。**
-- 着手前の基準計測（未実施）: 現在の構成（karabako の kernel.ts）で「1 回の演算あたりの境界コスト（JSON 化 + JS 側の Mesh 構築・コピー + getMesh）」と「Manifold 内部の計算時間」の比。
+- karabako への組み込み（2026-12-01）: karabako の `internal/kernel` が kernel.ts と同じ処理を genter で行い、`?kernel=genter` で切り替える（既定は manifold-3d）。kernel.ts は使い終わった被演算子を delete するよう変更し、両者の出力が一致する（karabako の `TestSameAsWebKernel` がランダムな設計 2000 件で確認）。
+- 境界コストの計測（karabako の `KERNEL_BENCH=1 go test -run TestBenchKernels ./internal/kernel`。engine.wasm と kernel.ts を Node で）: JSON.parse は 0.3〜2 ms、Go 側の評価と JSON 化は 4〜31 ms で、境界は小さい。支配的なのは Boolean の計算で、genter は manifold-3d の約 3.5〜4 倍（板＋30 フィーチャ: kernel.ts 72 ms、genter 約 290 ms）。つまり既定を genter にするには計算の高速化が要る。`GOWASM=satconv,signext` の有無で差はなかった。
 - 現状の速度（2026-12-01、最適化前）: `BenchmarkSphereBoolean`（difftest。UV 球どうしの subtract、MeshGL の入出力込み）と `bench.mjs`（同じ処理を manifold-3d で）。n=64（各 8064 三角形）で manifold-3d 56 ms、Go ネイティブ 170 ms、Go wasm 218 ms。`BenchmarkChain`（karabako 風の連鎖、`DIFFTEST_BENCH=1 go test -run TestDiffChain ./difftest` で manifold-3d 側を計測）は 10 手順で manifold-3d 16 ms、Go ネイティブ 51 ms、Go wasm 75 ms。40 手順で 105 / 312 / 458 ms。約 6 割が `FromMeshGL`（頂点法線、RemoveDegenerates、SortGeometry）で、特定の関数に集中してはいない。三角形分割では `slices.SortStableFunc`（in-place の symMerge）が目立つ。
