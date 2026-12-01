@@ -178,3 +178,31 @@ func (m Manifold) OriginalID() int { return int(m.get().MeshRelation.OriginalID)
 // ReserveIDs reserves n consecutive IDs for RunOriginalID and returns the
 // first.
 func ReserveIDs(n uint32) uint32 { return mesh.ReserveIDs(n) }
+
+// OpType is a Boolean operation.
+type OpType = mesh.OpType
+
+const (
+	OpAdd       = mesh.Add
+	OpSubtract  = mesh.Subtract
+	OpIntersect = mesh.Intersect
+)
+
+// Boolean combines m and other by op.
+//
+// TODO(step 4): the C++ goes through the CSG tree, which unions meshes
+// with disjoint bounding boxes by Compose rather than Boolean3, and
+// batches chains of operations. Until then, Add of disjoint meshes gives a
+// different (equally valid) mesh from manifold-3d's.
+func (m Manifold) Boolean(other Manifold, op OpType) Manifold {
+	return Manifold{mesh.NewBoolean3(m.get(), other.get(), op).Result(op)}
+}
+
+// Add is the union of m and other.
+func (m Manifold) Add(other Manifold) Manifold { return m.Boolean(other, OpAdd) }
+
+// Subtract is m with other removed.
+func (m Manifold) Subtract(other Manifold) Manifold { return m.Boolean(other, OpSubtract) }
+
+// Intersect is the intersection of m and other.
+func (m Manifold) Intersect(other Manifold) Manifold { return m.Boolean(other, OpIntersect) }

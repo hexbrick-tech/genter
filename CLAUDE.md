@@ -37,19 +37,31 @@ difftest/          manifold-3d との差分テスト
 
 ## 移植順序
 1. MeshGL の入出力と halfedge 構造の構築 ← 済（Merge、Cube / Tetrahedron / Octahedron、体積・表面積・genus を含む）
-2. `Boolean3` と結果の組み立て（コア部分）← ここまでできたら差分テストを回し始める
-3. 三角形分割
-4. CSG ツリー層（遅延変換・バッチ処理）
+2. `Boolean3` と結果の組み立て（コア部分）← 済。manifold-3d との差分テストでビット単位まで一致
+3. 三角形分割 ← 済（`Face2Tri` が必要とするため手順 2 と同時に。polygon.cpp・tree2d）
+4. CSG ツリー層（遅延変換・バッチ処理）← 次。`Impl::Transform`（svd.h の `SpectralNorm` が必要）、交わらないものの `Compose`、`BatchUnion` / `BatchBoolean`、`ToLeafNode` の平坦化。現状の公開 API `Boolean` は Boolean3 を直接呼ぶので、bbox が交わらない Add と、演算の連鎖は manifold-3d と結果が異なる
 5. その他（quickhull、smoothing、SDF、CrossSection と Clipper2 相当など。使う範囲だけ）
 
 ## テスト
 - Manifold の `test/` を参照して移植する。最初は体積・表面積・genus・manifold であるかの判定を一致条件にし、三角形数や頂点数の厳密な一致は後回しにする。
-- 差分テスト: ランダムに生成した入力を manifold-3d と Go 版の両方で処理し、上記の性質を比較する。`testing.F` の fuzzing と組み合わせる。
+- 差分テスト（`difftest/`）: Go がランダムな入力を作り、`run.mjs` が Node で manifold-3d に通し、出力（MeshGL の全配列、体積・表面積のビット列、genus）を完全一致で比べる。manifold-3d の場所は `MANIFOLD3D`（既定は karabako の node_modules）。node か manifold-3d がなければ skip。件数・シードは `DIFFTEST_N` / `DIFFTEST_SEED`。
+  - runOriginalID はプロセスごとの meshID カウンタで値が違うので、各入力を作る直前の `ReserveIDs(0)` で対応づけて比べる。入力の `OriginalID()` は両方とも -1。
+  - 単発の `a.add(b)`（bbox が交わる）、`subtract`、`intersect` は C++ でも `SimpleBoolean` = `Boolean3(a, b, op).Result(op)` になるので、現時点でも完全一致を要求できる。
+- `FuzzBoolean`（任意のアフィン変換）と `FuzzBooleanGrid`（格子上の箱。面・辺・頂点が一致する）は体積の関係式と manifold 性を検査する。
 - `la` / `robust` は単体でテーブルテストと fuzzing を行う。
 - `robust.Acos` の基準値は glibc（Python の `math.acos`）。Go の `math.Acos` は ±1 付近で精度が落ちる（`1 - x*x` を経由する）ので、|x| ≤ 0.5 でしか比較に使えない。
 - `TestCrossPlatformDigest`（internal/mesh）は出力のビット列のハッシュを固定値と比べる。amd64 と wasm で一致を確認済み。変わったら、意図した変更かどうかを確かめてから値を更新する。
 - wasm 上のテスト: `GOOS=js GOARCH=wasm GOWASM=satconv,signext go test -exec="$PWD/scripts/go_js_wasm_exec" ./...`（ツールチェーン付属のものは実行権限がなく、環境変数が多いと wasm_exec.js が拒否するため、ラッパーを使う）。
 - Go の `MeshGL` のゼロ値は `NumProp == 0` で、`MissingPositionProperties` になる（C++ の既定値は 3）。
+- `TestBooleanDigest`（internal/mesh）は Boolean の出力のハッシュ。amd64 と wasm で一致を確認済み。
+- 三角形分割は Manifold の `test/polygons/*.txt` を `internal/polygon/testdata` に置いて回す（三角形数が C++ のテストの期待値と一致）。
+
+## C++ 標準ライブラリの挙動に合わせた箇所
+manifold-3d は Emscripten（libc++）でビルドされているので、順序が規格で決まっていない箇所は libc++ の実装に合わせる。
+- `PairUp` の `std::partition` は安定でなく、後の `stable_sort` で同順位（同じ edgePos と collisionId。包含数が ±2 以上のとき）の並びに効く。libc++ の双方向イテレータ版を `partitionStarts` として移植した。差分テストで同順位のケースが実際に発生し、一致することを確認済み。
+- `std::multimap::find` は libc++ では lower_bound（同じキーで最初に挿入されたもの）を返す（`assembleHalfedges`）。
+- `std::multiset::insert` は同じキーの範囲の末尾に入る。耳のキュー（`earQueue`）は (cost, 挿入順) をキーにしたヒープ、穴の集合は x の降順で同順位は挿入順。
+- `std::map` の走査はキー順（`edgesP`・`edgesNew` は Go の map にしてキーをソートしてから回す）。
 
 ## 実装規約（性能）
 - メッシュデータはポインタを含まない構造体の連続した slice にする（GC のスキャン対象から外すため）。
@@ -67,3 +79,4 @@ difftest/          manifold-3d との差分テスト
 - `wasm-opt -O3` と TinyGo は比較用（要検証）。
 - ベンチマーク比較は `benchstat`。wasm 上では Node（`go_js_wasm_exec`）か wazero / wasmtime で実行する。**判断は wasm 上の数値で行う。**
 - 着手前の基準計測（未実施）: 現在の構成（karabako の kernel.ts）で「1 回の演算あたりの境界コスト（JSON 化 + JS 側の Mesh 構築・コピー + getMesh）」と「Manifold 内部の計算時間」の比。
+- 現状の速度（2026-12-01、最適化前）: `BenchmarkSphereBoolean`（difftest。UV 球どうしの subtract、MeshGL の入出力込み）と `bench.mjs`（同じ処理を manifold-3d で）。n=64（各 8064 三角形）で manifold-3d 56 ms、Go ネイティブ 170 ms、Go wasm 218 ms。約 6 割が `FromMeshGL`（頂点法線、RemoveDegenerates、SortGeometry）で、特定の関数に集中してはいない。三角形分割では `slices.SortStableFunc`（in-place の symMerge）が目立つ。

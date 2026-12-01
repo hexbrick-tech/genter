@@ -107,3 +107,115 @@ func GetAxisAlignedProjection(normal la.Vec3) la.Mat2x3 {
 		{projection[0][2], projection[1][2]},
 	}
 }
+
+// Ported from manifold/src/boolean3.cpp (Intersect)
+
+// Intersect finds where segments a (aL-aR) and b (bL-bR) cross in the
+// x-y plane, given that their y differences change sign. It returns x, y,
+// and the z of each segment there.
+func Intersect(aL, aR, bL, bR la.Vec3) la.Vec4 {
+	dyL := bL[1] - aL[1]
+	dyR := bR[1] - aR[1]
+	useL := math.Abs(dyL) < math.Abs(dyR)
+	dx := aR[0] - aL[0]
+	d := dyR
+	if useL {
+		d = dyL
+	}
+	lambda := d / (dyL - dyR)
+	if !la.IsFinite(lambda) {
+		lambda = 0
+	}
+	var xyzz la.Vec4
+	baseX := aR[0]
+	if useL {
+		baseX = aL[0]
+	}
+	xyzz[0] = float64(lambda*dx) + baseX
+	aDy := aR[1] - aL[1]
+	bDy := bR[1] - bL[1]
+	useA := math.Abs(aDy) < math.Abs(bDy)
+	dy := bDy
+	if useA {
+		dy = aDy
+	}
+	var baseY float64
+	switch {
+	case useL && useA:
+		baseY = aL[1]
+	case useL:
+		baseY = bL[1]
+	case useA:
+		baseY = aR[1]
+	default:
+		baseY = bR[1]
+	}
+	xyzz[1] = float64(lambda*dy) + baseY
+	baseZ, baseW := aR[2], bR[2]
+	if useL {
+		baseZ, baseW = aL[2], bL[2]
+	}
+	xyzz[2] = float64(lambda*(aR[2]-aL[2])) + baseZ
+	xyzz[3] = float64(lambda*(bR[2]-bL[2])) + baseW
+	return xyzz
+}
+
+// Ported from manifold/src/shared.h (GetBarycentric)
+
+func next3(i int) int {
+	if i == 2 {
+		return 0
+	}
+	return i + 1
+}
+
+// GetBarycentric returns the barycentric coordinates of v in the triangle
+// triPos, snapping to exactly a vertex (a 1) or an edge (a 0) within
+// tolerance. A degenerate triangle is treated as a line or a point.
+func GetBarycentric(v la.Vec3, triPos la.Mat3, tolerance float64) la.Vec3 {
+	edges := la.Mat3{triPos[2].Sub(triPos[1]), triPos[0].Sub(triPos[2]), triPos[1].Sub(triPos[0])}
+	d2 := la.Vec3{la.Dot(edges[0], edges[0]), la.Dot(edges[1], edges[1]), la.Dot(edges[2], edges[2])}
+	longSide := 2
+	if d2[0] > d2[1] && d2[0] > d2[2] {
+		longSide = 0
+	} else if d2[1] > d2[2] {
+		longSide = 1
+	}
+	crossP := la.Cross(edges[0], edges[1])
+	area2 := la.Dot(crossP, crossP)
+	tol2 := float64(tolerance * tolerance)
+
+	var uvw la.Vec3
+	for i := range 3 {
+		dv := v.Sub(triPos[i])
+		if la.Dot(dv, dv) < tol2 {
+			// exactly equal within tolerance of a vert
+			uvw[i] = 1
+			return uvw
+		}
+	}
+
+	if d2[longSide] < tol2 { // point
+		return la.Vec3{1, 0, 0}
+	} else if area2 > float64(d2[longSide]*tol2) { // triangle
+		for i := range 3 {
+			j := next3(i)
+			crossPv := la.Cross(edges[i], v.Sub(triPos[j]))
+			area2v := la.Dot(crossPv, crossPv)
+			// exactly on an edge within tolerance
+			if area2v < float64(d2[i]*tol2) {
+				uvw[i] = 0
+			} else {
+				uvw[i] = la.Dot(crossPv, crossP)
+			}
+		}
+		return uvw.DivS(uvw[0] + uvw[1] + uvw[2])
+	}
+	// line
+	nextV := next3(longSide)
+	alpha := la.Dot(v.Sub(triPos[nextV]), edges[longSide]) / d2[longSide]
+	uvw[longSide] = 0
+	uvw[nextV] = 1 - alpha
+	uvw[next3(nextV)] = alpha
+	return uvw
+}

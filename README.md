@@ -18,8 +18,13 @@ Work in progress. Implemented so far:
 - halfedge construction, pinched-vertex splitting, duplicate-edge removal,
   degenerate-triangle collapse, Morton sorting and the face BVH (collider)
 - `Cube`, `Tetrahedron`, `Octahedron`, volume, surface area and genus
+- Booleans (`Add`, `Subtract`, `Intersect`) and the polygon triangulator
 
-Not yet: Booleans, triangulation, the CSG tree, and everything after that.
+A single Boolean of two meshes gives output identical, bit for bit, to
+manifold-3d 3.5.5's (see `difftest/`). Not yet: transforms, the CSG tree
+(so chained operations and unions of disjoint meshes can differ from
+Manifold's output), and everything after that. Not yet optimized: it is
+about 3 to 4 times slower than manifold-3d.
 
 ## Goals
 
