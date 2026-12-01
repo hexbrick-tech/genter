@@ -329,6 +329,13 @@ func kernel12(expandP, forward bool, inA, inB, inP, inQ *Impl, a1, b2 int32) (in
 		}
 	}
 
+	// Kernel02 and Kernel11 sum these signs, so if all are 0 so are theirs:
+	// no intersection (40% of the time in a chain of Booleans)
+	if shA[0][0].s|shA[0][1].s|shA[0][2].s|shA[1][0].s|shA[1][1].s|shA[1][2].s|
+		shB[0].s|shB[1].s|shB[2].s == 0 {
+		return 0, la.NaN3()
+	}
+
 	for j := range 2 {
 		s, z := kernel02From(expandP, forward, inA, inB, vertA[j], b2, &edgeB, &shA[j])
 		if la.IsFinite(z) {

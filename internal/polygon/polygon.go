@@ -664,7 +664,7 @@ func (e *earClip) processEar(v int32, collider *idxCollider) {
 
 // vertCollider indexes the verts of the polygon at start for earCost.
 func (e *earClip) vertCollider(start int32) idxCollider {
-	var c idxCollider
+	c := idxCollider{points: make([]PolyVert, 0, len(e.polygon)), itr: make([]int32, 0, len(e.polygon))}
 	e.loop(start, func(v int32) {
 		c.points = append(c.points, PolyVert{e.polygon[v].pos, int32(len(c.itr))})
 		c.itr = append(c.itr, v)

@@ -37,11 +37,16 @@ type HalfedgeTriangulation struct {
 	ContourEnd int
 	Epsilon    float64
 
-	edge2halfedge map[uint64][]int32
+	// The unpaired halfedges by (start, end): the C++ keeps a vector per
+	// key and pairs with its last. Here the map holds the last, and
+	// waiting[h] the one before h with the same key (or -1), so that a key
+	// costs no allocation of its own.
+	edge2halfedge map[uint64]int32
+	waiting       []int32
 }
 
 func newHalfedgeTriangulation() HalfedgeTriangulation {
-	return HalfedgeTriangulation{Epsilon: -1, edge2halfedge: map[uint64][]int32{}}
+	return HalfedgeTriangulation{Epsilon: -1, edge2halfedge: map[uint64]int32{}}
 }
 
 // AddContours adds the exterior halfedges of the contours.
@@ -103,7 +108,7 @@ func (t *HalfedgeTriangulation) Triangles() []la.IVec3 {
 }
 
 // Finalize drops the pairing index.
-func (t *HalfedgeTriangulation) Finalize() { t.edge2halfedge = nil }
+func (t *HalfedgeTriangulation) Finalize() { t.edge2halfedge, t.waiting = nil, nil }
 
 func edgeKey(start, end int32) uint64 { return uint64(uint32(start))<<32 | uint64(uint32(end)) }
 
@@ -111,18 +116,23 @@ func (t *HalfedgeTriangulation) addHalfedge(start, end int32) {
 	halfedge := int32(len(t.Halfedges))
 	data := Halfedge{start, end, -1, -1}
 	rkey := edgeKey(end, start)
-	if reverse := t.edge2halfedge[rkey]; len(reverse) > 0 {
-		data.PairedHalfedge = reverse[len(reverse)-1]
-		t.Halfedges[data.PairedHalfedge].PairedHalfedge = halfedge
-		reverse = reverse[:len(reverse)-1]
-		if len(reverse) == 0 {
+	for int(halfedge) >= len(t.waiting) {
+		t.waiting = append(t.waiting, -1)
+	}
+	if reverse, ok := t.edge2halfedge[rkey]; ok {
+		data.PairedHalfedge = reverse
+		t.Halfedges[reverse].PairedHalfedge = halfedge
+		if before := t.waiting[reverse]; before < 0 {
 			delete(t.edge2halfedge, rkey)
 		} else {
-			t.edge2halfedge[rkey] = reverse
+			t.edge2halfedge[rkey] = before
 		}
 	} else {
 		key := edgeKey(start, end)
-		t.edge2halfedge[key] = append(t.edge2halfedge[key], halfedge)
+		if last, ok := t.edge2halfedge[key]; ok {
+			t.waiting[halfedge] = last
+		}
+		t.edge2halfedge[key] = halfedge
 	}
 	t.Halfedges = append(t.Halfedges, data)
 }
